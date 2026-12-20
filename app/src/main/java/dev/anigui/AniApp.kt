@@ -32,46 +32,49 @@ import androidx.compose.ui.text.font.FontWeight.Companion.Bold
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 
-private data class Sample(val name: String, val genre: String, val count: Int)
-private val samples = listOf(
-    Sample("Frieren: Beyond Journey’s End", "Fantasy", 28),
-    Sample("Mushishi", "Mystery", 26),
-    Sample("Mob Psycho 100", "Supernatural", 12),
-    Sample("Samurai Champloo", "Adventure", 26),
-    Sample("Violet Evergarden", "Drama", 13)
-)
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+
+private val suggestions = listOf("Mushishi", "Mob Psycho 100", "Samurai Champloo", "Violet Evergarden")
+private val Show.artIndex get() = key.hashCode() and Int.MAX_VALUE
 
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun AniApp(dark: Boolean = isSystemInDarkTheme()) {
+internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel = viewModel()) {
     var dynamic by rememberSaveable { mutableStateOf(false) }
     var savedTab by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
-    var chosen by rememberSaveable { mutableIntStateOf(-1) }
-    var saved by rememberSaveable { mutableStateOf(intArrayOf()) }
+    val state by model.state.collectAsStateWithLifecycle()
+    val query = state.query
+    val chosen by model.selected.collectAsStateWithLifecycle()
+    val saved by model.saved.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
     val focus = LocalFocusManager.current
     val savedList = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    fun search(text: String) {
+        focus.clearFocus()
+        model.submit(text)
+        scope.launch { list.scrollToItem(0) }
+    }
     AniTheme(dynamic, dark) {
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).safeDrawingPadding()) {
             val wide = maxWidth >= 840.dp && LocalDensity.current.fontScale < 1.6f
-            val destination = if (wide) -1 else chosen
+            val destination = if (wide) null else chosen
             val navigation = remember { SeekableTransitionState(destination) }
             val transition = rememberTransition(navigation, label = "Series navigation")
             LaunchedEffect(destination) { navigation.animateTo(destination) }
-            PredictiveBackHandler(chosen >= 0 || savedTab || query.isNotEmpty()) { events ->
+            PredictiveBackHandler(chosen != null || savedTab || query.isNotEmpty()) { events ->
                 try {
                     events.collect { event ->
-                        if (!wide && chosen >= 0 && navigation.currentState == chosen &&
+                        if (!wide && chosen != null && navigation.currentState == chosen &&
                             scope.coroutineContext[MotionDurationScale]?.scaleFactor != 0f
-                        ) navigation.seekTo(event.progress, -1)
+                        ) navigation.seekTo(event.progress, null)
                     }
                     when {
-                        chosen >= 0 -> chosen = -1
+                        chosen != null -> model.select(null)
                         savedTab -> savedTab = false
-                        else -> query = ""
+                        else -> model.edit("")
                     }
                 } catch (cancel: CancellationException) {
                     scope.launch { navigation.animateTo(destination) }
@@ -82,20 +85,17 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme()) {
             val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
             SharedTransitionLayout {
                 transition.AnimatedContent(transitionSpec = {
-                    val direction = if (targetState == -1) -1 else 1
+                    val direction = if (targetState == null) -1 else 1
                     (fadeIn(effects) + slideInHorizontally(spatial) { it * direction / 8 }) togetherWith
                         (fadeOut(effects) + slideOutHorizontally(spatial) { -it * direction / 8 })
                 }) { screen ->
                     val visibility = this
-                    @Composable fun art(id: Int): Modifier = if (wide) Modifier else
+                    @Composable fun art(id: String): Modifier = if (wide) Modifier else
                         Modifier.sharedElement(rememberSharedContentState("art-$id"), visibility)
                     Row {
-                        if (screen < 0) {
+                        if (screen == null) {
                             Column(Modifier.weight(1f)) {
-                                val current = if (savedTab) "" else query
-                                val matches = samples.indices.filter {
-                                    (!savedTab || it in saved) && samples[it].name.contains(current.trim(), true)
-                                }
+                                val results = if (savedTab) Results.Ready(saved) else state.results
                                 LazyColumn(Modifier.weight(1f), if (savedTab) savedList else list, contentPadding = PaddingValues(18.dp, 10.dp)) {
                                     item {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -111,78 +111,91 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme()) {
                                             var searching by remember { mutableStateOf(false) }
                                             val inset by animateDpAsState(if (searching) 0.dp else 5.dp,
                                                 MaterialTheme.motionScheme.fastSpatialSpec(), label = "Search width")
-                                            TextField(query, { query = it; chosen = -1 },
+                                            TextField(query, model::edit,
                                                 Modifier.fillMaxWidth().padding(horizontal = inset.coerceAtLeast(0.dp)).onFocusChanged { searching = it.isFocused }, singleLine = true, shape = CircleShape,
                                                 placeholder = { Text("Search anime", maxLines = 1) },
-                                                leadingIcon = { Icon(Icons.Default.Search, null) },
+                                                leadingIcon = {
+                                                    IconButton({ search(query) }, enabled = query.isNotBlank()) {
+                                                        Icon(Icons.Default.Search, "Search catalog")
+                                                    }
+                                                },
                                                 trailingIcon = if (query.isEmpty()) null else ({
-                                                    IconButton({ query = "" }) { Icon(Icons.Default.Close, "Clear search") }
+                                                    IconButton({ model.edit("") }) { Icon(Icons.Default.Close, "Clear search") }
                                                 }),
                                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                                                keyboardActions = KeyboardActions(onSearch = { search(query) }),
                                                 colors = TextFieldDefaults.colors(
                                                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
                                         }
                                     }
-                                    val featured = !savedTab && current.isBlank()
-                                    if (featured) item(key = "feature") {
-                                        Spacer(Modifier.height(20.dp))
-                                        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp))
-                                            .clickable { focus.clearFocus(); chosen = 0 }) {
-                                            Landscape(0, Modifier.matchParentSize().then(art(0)), true)
-                                            Column(Modifier.padding(22.dp).widthIn(max = 260.dp)) {
-                                                Text("FEATURED", color = Color.White, style = MaterialTheme.typography.labelMedium)
-                                                Spacer(Modifier.height(38.dp))
-                                                Text("Frieren", color = Color.White, style = MaterialTheme.typography.displaySmall, fontWeight = Bold)
-                                                Text("Beyond Journey’s End", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                                            }
-                                        }
-                                    }
-                                    item {
-                                        Text(when { savedTab -> "Saved"; featured -> "Explore"; else -> "Results" },
-                                            Modifier.padding(top = 22.dp, bottom = 12.dp).semantics { heading() },
-                                            style = MaterialTheme.typography.headlineSmall, fontWeight = Bold)
-                                    }
-                                    if (matches.isEmpty()) item {
-                                        Text(if (savedTab) "Save a series to find it here." else "No matching titles in this preview.")
-                                        TextButton({ savedTab = false; query = "" }) { Text("Browse all") }
-                                    }
-                                    val rows = matches.drop(if (featured) 1 else 0)
-                                    itemsIndexed(rows, key = { _, id -> "$savedTab-$id" }) { i, id ->
-                                        val sample = samples[id]
-                                        Surface(onClick = { focus.clearFocus(); chosen = id },
-                                            modifier = Modifier.animateItem(fadeInSpec = effects, placementSpec = spatial, fadeOutSpec = effects),
-                                            color = if (chosen == id) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-                                            shape = groupShape(i, rows.size)) {
-                                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                Landscape(id, Modifier.size(58.dp).then(art(id)).clip(RoundedCornerShape(15.dp)))
-                                                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                                                    Text(sample.name, style = MaterialTheme.typography.titleMedium, fontWeight = Bold)
-                                                    Text("${sample.genre}  ·  ${sample.count} episodes", style = MaterialTheme.typography.bodyMedium,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    when (results) {
+                                        Results.Idle -> {
+                                            if (query.isBlank()) {
+                                                item("featured") {
+                                                    Spacer(Modifier.height(20.dp))
+                                                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp))
+                                                        .clickable { search("Frieren") }) {
+                                                        Landscape(0, Modifier.matchParentSize(), true)
+                                                        Column(Modifier.padding(22.dp).widthIn(max = 260.dp)) {
+                                                            Text("FEATURED SEARCH", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                                                            Spacer(Modifier.height(38.dp))
+                                                            Text("Frieren", color = Color.White, style = MaterialTheme.typography.displaySmall, fontWeight = Bold)
+                                                            Text("Beyond Journey’s End", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                                                        }
+                                                    }
                                                 }
-                                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                                                item { SectionTitle("Suggested searches") }
+                                                itemsIndexed(suggestions) { i, title ->
+                                                    CatalogRow(title, "", i + 1, Modifier, false, groupShape(i, suggestions.size)) {
+                                                        search(title)
+                                                    }
+                                                }
+                                            } else item {
+                                                TextButton({ search(query) }) { Text("Search for “$query”") }
                                             }
                                         }
-                                        Spacer(Modifier.height(3.dp))
+                                        Results.Loading -> item {
+                                            Row(Modifier.padding(vertical = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                CatalogLoading()
+                                                Text("Searching Miruro…", Modifier.padding(start = 12.dp))
+                                            }
+                                        }
+                                        is Results.Failed -> item {
+                                            Text(results.message, Modifier.padding(top = 22.dp).semantics { liveRegion = LiveRegionMode.Polite })
+                                            Button({ search(query) }) { Text("Retry") }
+                                        }
+                                        is Results.Ready -> {
+                                            val rows = results.shows
+                                            item { SectionTitle(if (savedTab) "Saved" else "Results (${rows.size})") }
+                                            if (rows.isEmpty()) item {
+                                                Text(if (savedTab) "Save a series to find it here." else "No matches. Try a different title.")
+                                                TextButton({ savedTab = false; model.edit("") }) { Text("Browse all") }
+                                            }
+                                            itemsIndexed(rows, key = { _, show -> show.key }) { i, show ->
+                                                CatalogRow(show.title, show.metadata, show.artIndex, art(show.key),
+                                                    chosen?.key == show.key, groupShape(i, rows.size),
+                                                    Modifier.animateItem(fadeInSpec = effects, placementSpec = spatial, fadeOutSpec = effects)) {
+                                                    focus.clearFocus()
+                                                    model.select(show)
+                                                }
+                                            }
+                                        }
                                     }
-                                    item { Text("Sample catalog", Modifier.padding(vertical = 14.dp), style = MaterialTheme.typography.labelMedium) }
                                 }
                                 NavigationBar(windowInsets = WindowInsets(0)) {
-                                    NavigationBarItem(!savedTab, { savedTab = false; chosen = -1 },
+                                    NavigationBarItem(!savedTab, { savedTab = false; model.select(null) },
                                         { Icon(Icons.Default.Search, null) }, label = { Text("Discover") })
-                                    NavigationBarItem(savedTab, { savedTab = true; chosen = -1 },
+                                    NavigationBarItem(savedTab, { savedTab = true; model.select(null) },
                                         { Icon(Icons.Default.Favorite, null) }, label = { Text("Saved") })
                                 }
                             }
                         }
-                        val id = if (wide) chosen else screen
-                        if (id >= 0) {
+                        val show = if (wide) chosen else screen
+                        if (show != null) {
                             Box(Modifier.weight(1f)) {
-                                key(id) {
-                                    Details(id, art(id), id in saved, { chosen = -1 }) {
-                                        saved = if (id in saved) saved.filterNot { it == id }.toIntArray() else saved + id
-                                    }
+                                key(show.key) {
+                                    Details(show, art(show.key), saved.any { it.key == show.key },
+                                        { model.select(null) }, { model.toggle(show) })
                                 }
                             }
                         }
@@ -203,8 +216,8 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme()) {
                             Text(if (loading) "Stop preview" else "Preview loading animation")
                             if (loading) CatalogLoading()
                         }
-                        Text("Preview mode", Modifier.padding(top = 16.dp), fontWeight = Bold)
-                        Text("Search uses sample titles. Saved items last for this session. Playback is off.")
+                        Text("Live search", Modifier.padding(top = 16.dp), fontWeight = Bold)
+                        Text("Submitted searches go to Miruro. Saved titles last for this session. Episode playback is not connected yet.")
                     }
                 }, confirmButton = { TextButton({ settings = false }) { Text("Done") } })
         }
@@ -226,12 +239,33 @@ internal fun CatalogLoading() {
     } else LoadingIndicator(modifier)
 }
 
+@Composable
+private fun SectionTitle(title: String) {
+    Text(title, Modifier.padding(top = 22.dp, bottom = 12.dp).semantics { heading() },
+        style = MaterialTheme.typography.headlineSmall, fontWeight = Bold)
+}
+
+@Composable
+private fun CatalogRow(title: String, metadata: String, index: Int, art: Modifier,
+                       selected: Boolean, shape: RoundedCornerShape, modifier: Modifier = Modifier, open: () -> Unit) {
+    Surface(onClick = open, modifier = modifier, shape = shape,
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Landscape(index, Modifier.size(58.dp).then(art).clip(RoundedCornerShape(15.dp)))
+            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = Bold)
+                if (metadata.isNotEmpty()) Text(metadata, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(if (art == Modifier && metadata.isEmpty()) Icons.Default.Search else Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+        }
+    }
+    Spacer(Modifier.height(3.dp))
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Details(id: Int, artwork: Modifier, saved: Boolean, back: () -> Unit, toggle: () -> Unit) {
-    val show = samples[id]
-    var episode by rememberSaveable { mutableIntStateOf(1) }
-    var dub by rememberSaveable { mutableStateOf(false) }
+private fun Details(show: Show, artwork: Modifier, saved: Boolean, back: () -> Unit, toggle: () -> Unit) {
     LazyColumn(contentPadding = PaddingValues(18.dp, 10.dp)) {
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -246,50 +280,12 @@ private fun Details(id: Int, artwork: Modifier, saved: Boolean, back: () -> Unit
                         Modifier.graphicsLayer { scaleX = scale; scaleY = scale })
                 }
             }
-            Landscape(id, Modifier.fillMaxWidth().height(158.dp).then(artwork).clip(RoundedCornerShape(32.dp)))
-            Text(show.name, Modifier.padding(vertical = 14.dp).semantics { heading() },
+            Landscape(show.artIndex, Modifier.fillMaxWidth().height(158.dp).then(artwork).clip(RoundedCornerShape(32.dp)))
+            Text(show.title, Modifier.padding(vertical = 14.dp).semantics { heading() },
                 style = MaterialTheme.typography.headlineMedium, fontWeight = Bold)
-            Text("${show.genre}  ·  ${show.count} episodes", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button({}, enabled = false, modifier = Modifier.padding(top = 18.dp).fillMaxWidth().heightIn(min = 58.dp)) {
-                Icon(Icons.Default.PlayArrow, null)
-                Text("Play episode $episode", Modifier.padding(start = 8.dp))
-            }
-            Text("Playback is off in this preview.", Modifier.padding(vertical = 10.dp), style = MaterialTheme.typography.bodySmall)
-            Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("Sub", "Dub").forEachIndexed { i, name ->
-                    val selected = dub == (i == 1)
-                    val radius by animateDpAsState(if (selected) 32.dp else 14.dp,
-                        MaterialTheme.motionScheme.fastSpatialSpec(), label = "Language corners")
-                    val tone by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        MaterialTheme.motionScheme.fastEffectsSpec(), label = "Language tone")
-                    Surface(selected = selected, onClick = { dub = i == 1 }, Modifier.weight(1f),
-                        shape = RoundedCornerShape(radius.coerceAtLeast(0.dp)),
-                        color = tone, contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface) {
-                        Row(Modifier.heightIn(min = 52.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                            if (selected) Icon(Icons.Default.Check, null)
-                            Text(name, Modifier.padding(6.dp))
-                        }
-                    }
-                }
-            }
-            Text("Episodes", Modifier.padding(vertical = 16.dp), style = MaterialTheme.typography.titleLarge, fontWeight = Bold)
-        }
-        items(show.count) { i ->
-            val active = i + 1 == episode
-            val round by animateDpAsState(if (active) 28.dp else 5.dp,
-                MaterialTheme.motionScheme.fastSpatialSpec(), label = "Episode corners")
-            val fill by animateColorAsState(if (active) MaterialTheme.colorScheme.secondaryContainer
-                else MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.motionScheme.fastEffectsSpec(),
-                label = "Episode selection")
-            Surface(selected = active, onClick = { episode = i + 1 }, shape = groupShape(i, show.count, round.coerceAtLeast(0.dp)),
-                color = fill) {
-                Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Episode ${i + 1}", Modifier.weight(1f))
-                    if (active) Icon(Icons.Default.Check, null)
-                }
-            }
-            Spacer(Modifier.height(3.dp))
+            if (show.metadata.isNotBlank()) Text(show.metadata, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Miruro", Modifier.padding(top = 18.dp), style = MaterialTheme.typography.labelLarge)
+            Text("Episode selection is coming next.", Modifier.padding(top = 8.dp))
         }
     }
 }

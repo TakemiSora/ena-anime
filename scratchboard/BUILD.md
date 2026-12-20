@@ -8,7 +8,7 @@ source android-env.sh
 apksigner verify --verbose app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The launcher opens a Compose preview with sample titles. The live backend is tested separately.
+The launcher opens Discover. Suggestions and submitted searches query Miruro. The playback probe is separate.
 
 The ignored .android-dev directory contains Corretto 21, Gradle 8.11.1, Android platform 35, Build Tools 35.0.0 and the Gradle cache. Keep it in place. A fresh clone needs its own SDK and JDK. The wrapper pins the Gradle checksum. The build uses AGP 8.9.2 and Kotlin 2.1.21.
 
@@ -39,3 +39,15 @@ Phase 1B passed on the paired phone. The probe requires at least three decoded f
 
 - App SHA-256 `d789bfa178c3c28893ab17e8fcb40e709eecb1faa193d8429880ea1936a86a19`
 - Test SHA-256 `5446b26d90152b092ae8e2b6dc3a11135a28b4702832077b806b5fcd23e6ce65`
+
+## Phase 3A phone checks
+
+Use the [UI test build and install commands](phase2/README.md). Keep the app visible and the phone unlocked. Add the live search flag for the fixed Frieren request and metadata check.
+
+```bash
+adb -s "${ANDROID_SERIAL:?}" shell am instrument -w -e liveSearch true -e class dev.anigui.InterfaceTest dev.anigui.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The other UI tests use local fixtures. Search results show generated landscape placeholders. Saving is scoped to the session.
+
+Debug APK SHA-256 `4f93e949b421abfb855b44c9e8b497c2004224d2907a510e469a3cf8f0f3da1e`

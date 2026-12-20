@@ -34,9 +34,47 @@ class InterfaceTest {
         }
     }
 
+    private val title = "Frieren: Beyond Journey’s End"
+    private fun fake() = SearchModel(androidx.lifecycle.SavedStateHandle()) {
+        when (it) {
+            "Frieren" -> listOf(Show("one", 154587, title, "TV", 2023, 28))
+            "Mushishi" -> listOf(Show("two", null, "Mushishi", "TV"))
+            else -> emptyList()
+        }
+    }
+
+    @Test fun liveSearch() {
+        org.junit.Assume.assumeTrue(androidx.test.platform.app.InstrumentationRegistry
+            .getArguments().getString("liveSearch") == "true")
+        ui.onNode(hasSetTextAction()).performTextInput("Frieren")
+        ui.onNode(hasSetTextAction()).performImeAction()
+        ui.waitUntil(35000) {
+            ui.onAllNodes(hasText("Results (", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+        snapshot("results")
+        ui.onAllNodes(hasText("Beyond Journey", substring = true, ignoreCase = true))[0].performClick()
+        ui.onNodeWithContentDescription("Save series").assertExists()
+        ui.onNodeWithText("TV  ·  2023  ·  28 episodes").assertExists()
+        snapshot("liveSeries")
+    }
+
+    @Test fun failedRequestCanRetry() {
+        var calls = 0
+        val model = SearchModel(androidx.lifecycle.SavedStateHandle()) {
+            if (++calls == 1) throw HttpFailure(403)
+            listOf(Show("retry", null, title))
+        }
+        ui.runOnUiThread { ui.activity.setContent { AniApp(model = model) } }
+        ui.onNodeWithText("Frieren").performClick()
+        ui.onNodeWithText("Retry").performClick()
+        ui.onNodeWithText(title).assertIsDisplayed()
+    }
+
     @Test fun predictiveBackCancelAndCommit() {
-        ui.onNodeWithText("Mushishi").performClick()
-        ui.onNodeWithText("Dub").performClick()
+        layout(390, 1f, true)
+        ui.onNode(hasText("Mushishi") and !hasSetTextAction()).performClick()
+        ui.onNode(hasText("Mushishi") and !hasSetTextAction()).performClick()
+        ui.onNodeWithContentDescription("Save series").performClick()
         val dispatcher = ui.activity.onBackPressedDispatcher
         fun progress(value: Float) = BackEventCompat(10f, 300f, value, BackEventCompat.EDGE_LEFT)
         fun start() {
@@ -47,11 +85,11 @@ class InterfaceTest {
         start()
         snapshot("gesture")
         ui.runOnIdle { dispatcher.dispatchOnBackCancelled() }
-        ui.onNodeWithText("Dub").assertIsSelected()
+        ui.onNodeWithContentDescription("Remove from saved").assertIsOn()
         start()
         ui.runOnIdle { dispatcher.onBackPressed() }
-        ui.onNodeWithText("Explore").assertIsDisplayed()
-        ui.onNodeWithText("Dub").assertDoesNotExist()
+        ui.onNodeWithText("Results (1)").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Remove from saved").assertDoesNotExist()
     }
 
     @Test fun loadingPreview() {
@@ -63,31 +101,30 @@ class InterfaceTest {
     }
 
     @Test fun browseAndSave() {
+        layout(390, 1f, true)
         snapshot("home")
         ui.onNodeWithText("Frieren").performClick()
+        ui.onNodeWithText(title).performClick()
         snapshot("series")
         ui.onNodeWithContentDescription("Save series").performClick()
-        ui.onNodeWithText("Dub").performClick().assertIsSelected()
-        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
-        ui.onNodeWithText("Episode 2").performClick().assertIsSelected()
-        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
-        ui.onNodeWithText("Play episode 2").assertIsNotEnabled()
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithText("Saved").performClick()
-        ui.onNodeWithText("Frieren: Beyond Journey’s End").assertExists()
+        ui.onNodeWithText(title).assertExists()
         ui.onNodeWithText("Discover").performClick()
-        ui.onNode(hasSetTextAction()).performTextInput("zzzzz")
-        ui.onNodeWithText("No matching titles in this preview.").assertExists()
+        ui.onNode(hasSetTextAction()).performTextReplacement("zzzzz")
+        ui.onNodeWithContentDescription("Search catalog").performClick()
+        ui.onNodeWithText("No matches. Try a different title.").assertExists()
         ui.onNodeWithContentDescription("Clear search").performClick()
         ui.onNodeWithText("Frieren").assertExists()
     }
 
     private fun layout(width: Int, scale: Float, dark: Boolean) {
+        val model = fake()
         val density = ui.activity.resources.displayMetrics.widthPixels.toFloat() / width
         ui.runOnUiThread {
             ui.activity.setContent {
                 CompositionLocalProvider(LocalDensity provides Density(density, scale)) {
-                    AniApp(dark)
+                    AniApp(dark, model)
                 }
             }
         }
@@ -98,7 +135,7 @@ class InterfaceTest {
         layout(390, 1f, true)
         snapshot("dark")
         ui.onNodeWithContentDescription("Settings").performClick()
-        ui.onNodeWithText("Preview mode").assertExists()
+        ui.onNodeWithText("Live search").assertExists()
         if (android.os.Build.VERSION.SDK_INT >= 31) {
             ui.onNodeWithText("Dynamic color").performClick().assertIsOn()
         }
@@ -110,15 +147,16 @@ class InterfaceTest {
         layout(320, 2f, false)
         snapshot("large")
         ui.onNodeWithText("Frieren").performClick()
-        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(1)
-        ui.onNodeWithText("Episode 1").assertIsDisplayed()
+        ui.onNodeWithText(title).performClick()
+        ui.onNodeWithContentDescription("Save series").assertIsDisplayed()
     }
 
     @Test fun expanded() {
         layout(900, 1f, false)
         ui.onNodeWithText("Frieren").performClick()
+        ui.onNodeWithText(title).performClick()
         ui.onNodeWithText("Discover").assertIsDisplayed()
-        ui.onNodeWithText("Play episode 1").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Save series").assertIsDisplayed()
         snapshot("wide")
     }
 }

@@ -8,7 +8,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-data class Show(val key: String, val aniListId: Int?, val title: String)
+data class Show(
+    val key: String,
+    val aniListId: Int?,
+    val title: String,
+    val format: String? = null,
+    val year: Int? = null,
+    val episodeCount: Int? = null
+) {
+    val metadata: String get() = listOfNotNull(
+        format, year?.toString(), episodeCount?.let { if (it == 1) "1 episode" else "$it episodes" }
+    ).joinToString("  ·  ")
+}
 data class Selection(val show: Show, val number: String)
 class PageChanged : IOException("Unrecognized catalog response")
 class HttpFailure(val status: Int) : IOException("HTTP $status")
@@ -30,7 +41,13 @@ class Miruro(private val fetch: (String) -> String = ::fetchPage) {
                 runCatching { JSONObject("{\"v\":$value}").getString("v") }
                     .getOrNull()?.takeIf { it.isNotBlank() }
             } ?: return@mapNotNull null
-            Show(key, id, title)
+            val format = Regex(""",format:"([a-zA-Z0-9_ -]+)"""").find(item)
+                ?.groupValues?.get(1)?.replace('_', ' ')
+            val year = Regex("""(?:season_year|seasonYear|year):"?(\d{4})""").find(item)
+                ?.groupValues?.get(1)?.toIntOrNull()
+            val count = Regex("""(?:episodes|episode_count|total_episodes):"?(\d+)""").find(item)
+                ?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 }
+            Show(key, id, title, format, year, count)
         }
         if (shows.isEmpty()) throw PageChanged()
         shows.distinctBy { it.key }

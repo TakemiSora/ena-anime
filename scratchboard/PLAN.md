@@ -8,7 +8,7 @@ The native debug APK builds in Fedora PRoot and launches on the paired Android p
 
 ## 1A. Standalone feasibility checkpoint
 
-Prefer a native Kotlin client with no Termux installation. Keep each provider isolated behind Catalog. The app currently shows an interactive sample catalog.
+Prefer a native Kotlin client with no Termux installation. Keep each provider isolated behind Catalog. The app now searches Miruro on submission.
 
 - The standalone Kotlin backend follows [ani-cli 5.2.4](https://github.com/pystardust/ani-cli/blob/61606c9c73ef8bdee47fc35f47545d5e94914e48/ani-cli) for Miruro search and playback discovery. AniList remains a separate metadata prototype.
 
@@ -32,23 +32,26 @@ See [device checks](phase2/README.md). Live service status and recovery move to 
 
 Compact layouts use shared artwork, slide and fade navigation, and seekable predictive back. Wide layouts keep both panes visible. Search focus, filtered rows, save presses, language and episode choices use Material motion. Settings contains a loading preview for the future network state. See [motion QA](phase2/README.md).
 
-## 3. Connect search and episodes
+## 3A. Live search and metadata
 
-Connect the Miruro backend to the UI and keep playback separate. Build screens against a fake implementation first. Use ViewModels and StateFlow for screen state, cancel stale searches and store preferences in DataStore.
+Search suggestions submit real queries. SearchModel owns the submitted query, current results, selection and session favorites. Miruro IDs distinguish duplicates. Display format, year and episode counts only when provided. The detail screen leaves episode selection to 3B.
 
-1. Unit-test output parsing against recorded fixtures, including unexpected output and titles with punctuation.
-2. Run Compose tests for setup, empty results, retry, episode selection and back navigation.
+## 3B. Episodes and language
 
-## 4. Player interface and playback verification
+Load episodes by selected ID, preserve fractional episode labels, verify sub and dub availability for the selection and support retry. Restore the animated selection controls from the 2B prototype using live data.
 
-Test one selected episode, language availability and player compatibility. Verify actual playback separately from a launch.
+## 3C. Persistence
 
-## 5. Device checks and delivery
+Store favorites, search history and preferences locally. Verify restoration after process recreation.
 
-On the phone, test denied permissions, offline mode, missing player, rotation and return from playback. Verify a second episode can launch without repeating the search.
+## 4. Playback
 
-Deliver a debug APK with setup instructions, tested versions and known limitations. Downloads are outside the initial release.
+- 4A. Embed the Media3 player and test playback and return navigation.
+- 4B. Verify subtitles, audio choice, quality and fullscreen controls.
+- 4C. Save actual playback position and support resume and next episode.
 
-## Optional agent skills
+## 5. Delivery
 
-Start with testing-setup from the [official Android skills catalog](https://github.com/android/skills). Review available Compose skills as screens take shape. Keep design decisions and reference screenshots in the project for future visual checks.
+- 5A. Measure frame pacing on optimized builds and address animation performance and memory use.
+- 5B. Test accessibility, reduced motion, resizing, rotation, offline recovery and regressions.
+- 5C. Finish release polish, packaging and documentation. Downloads are outside the initial release.
