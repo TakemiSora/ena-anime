@@ -34,11 +34,11 @@ Compact layouts use shared artwork, slide and fade navigation, and seekable pred
 
 ## 3A. Live search and metadata
 
-Search suggestions submit real queries. SearchModel owns the submitted query, current results, selection and session favorites. Miruro IDs distinguish duplicates. Display format, year and episode counts only when provided. The detail screen leaves episode selection to 3B.
+Search suggestions submit real queries. SearchModel owns the submitted query, current results, selection and session favorites. Miruro IDs distinguish duplicates. Display format, year and episode counts only when provided. Episode selection is covered in 3B.
 
-## 3B. Episodes and language
+## 3B. Episodes and language verified
 
-Load episodes by selected ID, preserve fractional episode labels, verify sub and dub availability for the selection and support retry. Restore the animated selection controls from the 2B prototype using live data.
+The phone displayed [28 episodes](phase3b/episodes.png) for Frieren. [Episode 2](phase3b/selected.png) retained Dub. The app checks the sources listed for each selection without starting playback. Recovery tests covered a fractional episode, missing language, malformed list, late responses and retry. Selections last while viewing the series. Persistent preferences follow in 3C.
 
 ## 3C. Persistence
 

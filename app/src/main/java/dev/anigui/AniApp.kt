@@ -194,7 +194,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel = 
                         if (show != null) {
                             Box(Modifier.weight(1f)) {
                                 key(show.key) {
-                                    Details(show, art(show.key), saved.any { it.key == show.key },
+                                    Details(show, model.episodes, art(show.key), saved.any { it.key == show.key },
                                         { model.select(null) }, { model.toggle(show) })
                                 }
                             }
@@ -265,7 +265,11 @@ private fun CatalogRow(title: String, metadata: String, index: Int, art: Modifie
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Details(show: Show, artwork: Modifier, saved: Boolean, back: () -> Unit, toggle: () -> Unit) {
+private fun Details(show: Show, episodes: Episodes, artwork: Modifier, saved: Boolean, back: () -> Unit, toggle: () -> Unit) {
+    val live by episodes.state.collectAsStateWithLifecycle()
+    val state = live?.takeIf { it.show.key == show.key }
+    val numbers = state?.numbers.orEmpty()
+    val pin = LocalConfiguration.current.screenHeightDp > 500 && LocalDensity.current.fontScale < 1.5f
     LazyColumn(contentPadding = PaddingValues(18.dp, 10.dp)) {
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -284,8 +288,77 @@ private fun Details(show: Show, artwork: Modifier, saved: Boolean, back: () -> U
             Text(show.title, Modifier.padding(vertical = 14.dp).semantics { heading() },
                 style = MaterialTheme.typography.headlineMedium, fontWeight = Bold)
             if (show.metadata.isNotBlank()) Text(show.metadata, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Miruro", Modifier.padding(top = 18.dp), style = MaterialTheme.typography.labelLarge)
-            Text("Episode selection is coming next.", Modifier.padding(top = 8.dp))
+            Spacer(Modifier.height(14.dp))
+        }
+        if (state != null) {
+            if (pin) stickyHeader { EpisodeOptions(state, episodes) }
+            else item { EpisodeOptions(state, episodes) }
+        }
+        itemsIndexed(numbers, key = { _, number -> number }) { i, number ->
+            val active = number == state?.number
+            val round by animateDpAsState(if (active) 28.dp else 5.dp,
+                MaterialTheme.motionScheme.fastSpatialSpec(), label = "Episode corners")
+            val fill by animateColorAsState(if (active) MaterialTheme.colorScheme.secondaryContainer
+                else MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.motionScheme.fastEffectsSpec(),
+                label = "Episode selection")
+            Surface(selected = active, onClick = { episodes.choose(number) }, shape = groupShape(i, numbers.size, round.coerceAtLeast(0.dp)),
+                color = fill) {
+                Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Episode $number", Modifier.weight(1f))
+                    if (active) Icon(Icons.Default.Check, null)
+                }
+            }
+            Spacer(Modifier.height(3.dp))
+        }
+    }
+}
+
+private val AudioMode.label get() = if (this == AudioMode.DUB) "Dub" else "Sub"
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun EpisodeOptions(state: EpisodeState, episodes: Episodes) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 10.dp)) {
+        Text(state.number?.let { "Episode $it audio" } ?: "Episodes",
+            style = MaterialTheme.typography.titleLarge, fontWeight = Bold,
+            modifier = Modifier.semantics { heading() })
+        Spacer(Modifier.height(10.dp))
+        when {
+            state.loading -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CatalogLoading()
+                Text(if (state.number == null) "Loading episodes…" else "Checking languages…",
+                    Modifier.padding(start = 12.dp))
+            }
+            state.error != null -> {
+                Text(state.error, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                TextButton(episodes::retry) { Text("Retry") }
+            }
+            else -> {
+                if (state.selectedMode == null) {
+                    Text("${state.preferred?.label} unavailable for this episode. Choose another language.",
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite }.padding(bottom = 8.dp))
+                }
+                Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AudioMode.entries.filter { it in state.modes }.forEach { mode ->
+                        val selected = state.selectedMode == mode
+                        val radius by animateDpAsState(if (selected) 32.dp else 14.dp,
+                            MaterialTheme.motionScheme.fastSpatialSpec(), label = "Language corners")
+                        val tone by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            MaterialTheme.motionScheme.fastEffectsSpec(), label = "Language tone")
+                        Surface(selected = selected, onClick = { episodes.language(mode) }, Modifier.weight(1f),
+                            shape = RoundedCornerShape(radius.coerceAtLeast(0.dp)),
+                            color = tone, contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface) {
+                            Row(Modifier.heightIn(min = 52.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                                if (selected) Icon(Icons.Default.Check, null)
+                                Text(mode.label, Modifier.padding(6.dp))
+                            }
+                        }
+                    }
+                }
+                Text("Episodes (${state.numbers.size})", Modifier.padding(top = 16.dp),
+                    style = MaterialTheme.typography.titleMedium, fontWeight = Bold)
+            }
         }
     }
 }

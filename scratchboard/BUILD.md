@@ -51,3 +51,9 @@ adb -s "${ANDROID_SERIAL:?}" shell am instrument -w -e liveSearch true -e class 
 The other UI tests use local fixtures. Search results show generated landscape placeholders. Saving is scoped to the session.
 
 Debug APK SHA-256 `4f93e949b421abfb855b44c9e8b497c2004224d2907a510e469a3cf8f0f3da1e`
+
+## Phase 3B
+
+Use the same UI build and liveSearch command as 3A. The nine phone tests now include live episode availability for Frieren episodes 1 and 2, scrolling to episode 28, and a fixture for failed episode lookup and retry. No media is played by this UI suite.
+
+Debug APK SHA-256 `712409a6a5f2da8ae71de0e5ba6691987d640f43871d656c8e57d49f026606fa`

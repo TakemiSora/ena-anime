@@ -35,7 +35,9 @@ class InterfaceTest {
     }
 
     private val title = "Frieren: Beyond Journey’s End"
-    private fun fake() = SearchModel(androidx.lifecycle.SavedStateHandle()) {
+    private val fixture = """{number:1},{number:1.5},tracks:[{track:"sub",servers:[{server:"a",streams:[{url:"https://example.org/test"}]}]}],config:{}"""
+    private fun fake(watch: suspend (Selection) -> String = { fixture }) =
+        SearchModel(androidx.lifecycle.SavedStateHandle(), watch) {
         when (it) {
             "Frieren" -> listOf(Show("one", 154587, title, "TV", 2023, 28))
             "Mushishi" -> listOf(Show("two", null, "Mushishi", "TV"))
@@ -55,7 +57,48 @@ class InterfaceTest {
         ui.onAllNodes(hasText("Beyond Journey", substring = true, ignoreCase = true))[0].performClick()
         ui.onNodeWithContentDescription("Save series").assertExists()
         ui.onNodeWithText("TV  ·  2023  ·  28 episodes").assertExists()
-        snapshot("liveSeries")
+        waitForLabel("Dub")
+        ui.onNodeWithText("Episodes (28)").assertExists()
+        ui.onNodeWithText("Sub").performClick().assertIsSelected()
+        ui.onNodeWithText("Dub").performClick().assertIsSelected()
+        snapshot("episodes")
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(3)
+        ui.onNodeWithText("Episode 2").performClick().assertIsSelected()
+        waitForLabel("Dub")
+        ui.onNodeWithText("Episode 2 audio").assertExists()
+        ui.onNodeWithText("Dub").assertIsSelected()
+        snapshot("selected")
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(29)
+        ui.onNodeWithText("Episode 28").assertIsDisplayed()
+    }
+
+    private fun waitForLabel(label: String) {
+        ui.waitUntil(35000) {
+            ui.onAllNodes(hasText(label)).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test fun retryFractionalEpisode() {
+        var failed = false
+        val model = fake { selection ->
+            if (selection.number == "1.5" && !failed) {
+                failed = true
+                throw HttpFailure(503)
+            }
+            if (selection.number == "1") fixture.replace("sub", "dub") else fixture
+        }
+        ui.runOnUiThread { ui.activity.setContent { AniApp(model = model) } }
+        ui.onNodeWithText("Frieren").performClick()
+        ui.onNodeWithText(title).performClick()
+        waitForLabel("Dub")
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(3)
+        ui.onNodeWithText("Episode 1.5").performClick()
+        waitForLabel("Retry")
+        ui.onNodeWithText("Retry").performClick()
+        waitForLabel("Sub")
+        ui.onNodeWithText("Episode 1.5").assertIsSelected()
+        ui.onNodeWithText("Dub").assertDoesNotExist()
+        ui.onNodeWithText("Sub").assertIsNotSelected().performClick().assertIsSelected()
     }
 
     @Test fun failedRequestCanRetry() {

@@ -1,0 +1,89 @@
+package dev.anigui
+
+import java.io.IOException
+import java.net.SocketTimeoutException
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+internal data class EpisodeState(
+    val show: Show,
+    val numbers: List<String> = emptyList(),
+    val number: String? = null,
+    val modes: Set<AudioMode> = emptySet(),
+    val preferred: AudioMode? = null,
+    val loading: Boolean = true,
+    val error: String? = null
+) {
+    val selectedMode get() = preferred?.takeIf { it in modes }
+}
+
+// Only availability is retained. Playback must resolve fresh sources for the exact selection.
+internal class Episodes(
+    private val scope: CoroutineScope,
+    private val watch: suspend (Selection) -> String,
+    private val parser: CoroutineDispatcher = Dispatchers.Default
+) {
+    private val mutable = MutableStateFlow<EpisodeState?>(null)
+    val state = mutable.asStateFlow()
+    private var job: Job? = null
+
+    fun open(show: Show?) {
+        job?.cancel()
+        mutable.value = null
+        if (show != null) load(EpisodeState(show))
+    }
+
+    fun choose(number: String) {
+        val current = mutable.value ?: return
+        if (number !in current.numbers || number == current.number) return
+        load(current.copy(number = number))
+    }
+
+    fun language(mode: AudioMode) {
+        val current = mutable.value ?: return
+        if (mode in current.modes) mutable.value = current.copy(preferred = mode)
+    }
+
+    fun retry() {
+        mutable.value?.takeIf { it.error != null }?.let { load(it) }
+    }
+
+    private fun load(previous: EpisodeState) {
+        job?.cancel()
+        val pending = previous.copy(modes = emptySet(), loading = true, error = null)
+        mutable.value = pending
+        job = scope.launch {
+            var current = pending
+            val outcome = try {
+                val requested = pending.number ?: "1"
+                val page = watch(Selection(pending.show, requested))
+                ensureActive()
+                if (pending.numbers.isEmpty()) {
+                    val numbers = withContext(parser) { parseEpisodes(pending.show, page).map { it.number } }
+                    current = pending.copy(numbers = numbers, number = "1".takeIf { it in numbers } ?: numbers.first())
+                    mutable.value = current
+                }
+                val number = checkNotNull(current.number)
+                val selectedPage = if (number == requested) page else watch(Selection(current.show, number))
+                val modes = withContext(parser) { parseSources(selectedPage).map { it.mode }.toSet() }
+                current.copy(
+                    loading = false, modes = modes,
+                    preferred = current.preferred ?: modes.firstOrNull(),
+                    error = if (modes.isEmpty()) "No streams listed for episode $number." else null
+                )
+            } catch (failure: IOException) {
+                val message = when (failure) {
+                    is HttpFailure -> "Catalog request failed (HTTP ${failure.status}). Try again later."
+                    is SocketTimeoutException -> "Request timed out. Check your connection."
+                    is PageChanged -> if (current.number == null) "Couldn’t read the episode list."
+                        else "Couldn’t read languages for episode ${current.number}."
+                    else -> "Couldn’t reach the catalog. Check your connection."
+                }
+                current.copy(loading = false, error = message)
+            }
+            ensureActive()
+            mutable.value = outcome
+        }
+    }
+}

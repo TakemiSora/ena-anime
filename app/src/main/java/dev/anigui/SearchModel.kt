@@ -22,9 +22,10 @@ internal data class SearchState(val query: String, val results: Results = Result
 
 internal class SearchModel(
     private val handle: SavedStateHandle,
+    watch: suspend (Selection) -> String = Miruro()::watch,
     private val lookup: suspend (String) -> List<Show>
 ) : ViewModel() {
-    constructor(handle: SavedStateHandle) : this(handle, Miruro()::search)
+    constructor(handle: SavedStateHandle) : this(handle, lookup = Miruro()::search)
 
     private val mutable = MutableStateFlow(SearchState(handle["query"] ?: ""))
     val state = mutable.asStateFlow()
@@ -38,7 +39,13 @@ internal class SearchModel(
         if (handle.get<Boolean>("submitted") == true) submit()
     }
 
-    fun select(show: Show?) { selection.value = show }
+    val episodes = Episodes(viewModelScope, watch)
+
+    fun select(show: Show?) {
+        if (selection.value == show) return
+        selection.value = show
+        episodes.open(show)
+    }
 
     fun toggle(show: Show) {
         val current = favorites.value
