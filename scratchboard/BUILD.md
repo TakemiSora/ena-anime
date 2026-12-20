@@ -48,7 +48,7 @@ Use the [UI test build and install commands](phase2/README.md). Keep the app vis
 adb -s "${ANDROID_SERIAL:?}" shell am instrument -w -e liveSearch true -e class dev.anigui.InterfaceTest dev.anigui.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-The other UI tests use local fixtures. Search results show generated landscape placeholders. Saving is scoped to the session.
+The other UI tests use local fixtures. Search results show generated landscape placeholders. Phase 3C added persistent storage.
 
 Debug APK SHA-256 `4f93e949b421abfb855b44c9e8b497c2004224d2907a510e469a3cf8f0f3da1e`
 
@@ -61,3 +61,15 @@ Debug APK SHA-256 `712409a6a5f2da8ae71de0e5ba6691987d640f43871d656c8e57d49f02660
 ### Search while typing
 
 The liveSearch UI test types Frieren without submitting. Local virtual-clock tests verify the 500 ms delay, clearing, immediate submission and duplicate suppression. The updated debug APK SHA-256 is `c1736aee5534a879b25b998f94e69bf0f06f8d802206cb9f7ab8363eb529eab2`.
+
+## Phase 3C
+
+The UI suite uses in-memory fixtures for library changes. Build and install the UI test APK as above. Run the following two instrumentation sessions in sequence to verify the disk round trip. They use a dedicated restart-test file and leave the normal library untouched.
+
+```bash
+for action in write read; do
+    adb -s "${ANDROID_SERIAL:?}" shell am instrument -w -e libraryTest "$action" -e class dev.anigui.RestartTest dev.anigui.test/androidx.test.runner.AndroidJUnitRunner
+done
+```
+
+Debug APK SHA-256 `d730a922a6eb7a16d9926841f71433d0c2b1048df7a123ee34a3c573585b148d`

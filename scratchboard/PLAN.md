@@ -20,7 +20,7 @@ Prefer a native Kotlin client with no Termux installation. Keep each provider is
 
 ## 2. Preview installed and tested
 
-See [device checks](phase2/README.md). Live service status and recovery move to Phase 3. Saved titles and dynamic color are session-only.
+See [device checks](phase2/README.md). Live service status and recovery move to Phase 3. Phase 3C replaces the session-only preview settings.
 
 - **Search** opens with a prominent search field and recent titles. Use readable text and episode counts where available. Avoid depending on artwork the CLI may lack.
 - **Series** puts the primary play action above a sub/dub selector and episode list. Mark the last launched episode. Show playback progress only if the player reports it.
@@ -34,15 +34,15 @@ Compact layouts use shared artwork, slide and fade navigation, and seekable pred
 
 ## 3A. Live search and metadata
 
-Search runs after 500 ms without a meaningful edit. Explicit submissions and suggestions run immediately. Clearing cancels pending searches. SearchModel owns the submitted query, current results, selection and session favorites. Miruro IDs distinguish duplicates. Display format, year and episode counts only when provided. Episode selection is covered in 3B.
+Search runs after 500 ms without a meaningful edit. Explicit submissions and suggestions run immediately. Clearing cancels pending searches. SearchModel owns the submitted query, current results, selection and library updates. Miruro IDs distinguish duplicates. Display format, year and episode counts only when provided. Episode selection is covered in 3B.
 
 ## 3B. Episodes and language verified
 
-The phone displayed [28 episodes](phase3b/episodes.png) for Frieren. [Episode 2](phase3b/selected.png) retained Dub. The app checks the sources listed for each selection without starting playback. Recovery tests covered a fractional episode, missing language, malformed list, late responses and retry. Selections last while viewing the series. Persistent preferences follow in 3C.
+The phone displayed [28 episodes](phase3b/episodes.png) for Frieren. [Episode 2](phase3b/selected.png) retained Dub. The app checks the sources listed for each selection without starting playback. Recovery tests covered a fractional episode, missing language, malformed list, late responses and retry. Selections last while viewing the series. Phase 3C retains explicit audio choices.
 
-## 3C. Persistence
+## 3C. Persistence verified
 
-Store favorites, search history and preferences locally. Verify restoration after process recreation.
+Preferences DataStore keeps favorites, recent searches, dynamic color and preferred audio in private non-backup storage. History holds 20 distinct queries. Explicit submissions and opening a result are recorded. Typing alone does not add entries. Settings can pause recording or clear history. The last explicit audio selection becomes the default until changed or reset to Auto. Separate instrumentation runs verified storage across process restarts using isolated records.
 
 ## 4. Playback
 

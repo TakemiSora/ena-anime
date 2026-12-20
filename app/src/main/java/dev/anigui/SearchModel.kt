@@ -8,8 +8,7 @@ import java.net.SocketTimeoutException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
 internal sealed interface Results {
@@ -24,37 +23,56 @@ internal data class SearchState(val query: String, val results: Results = Result
 internal class SearchModel(
     private val handle: SavedStateHandle,
     watch: suspend (Selection) -> String = Miruro()::watch,
+    private val library: Library = Library(),
     private val lookup: suspend (String) -> List<Show>
 ) : ViewModel() {
-    constructor(handle: SavedStateHandle) : this(handle, lookup = Miruro()::search)
 
     private val mutable = MutableStateFlow(SearchState(handle["query"] ?: ""))
     val state = mutable.asStateFlow()
     private var pending: Job? = null
     private var request: Job? = null
-    private val favorites = MutableStateFlow<List<Show>>(emptyList())
-    val saved = favorites.asStateFlow()
+    val storageError = MutableStateFlow(false)
+    val preferences = library.data.catch {
+        if (it !is IOException && it !is org.json.JSONException) throw it
+        storageError.value = true
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, LibraryState())
+
+    fun update(transform: (LibraryState) -> LibraryState) {
+        viewModelScope.launch {
+            try {
+                library.change(transform)
+            } catch (_: IOException) {
+                storageError.value = true
+            } catch (_: org.json.JSONException) {
+                storageError.value = true
+            }
+        }
+    }
+
     private val selection = MutableStateFlow<Show?>(null)
     val selected = selection.asStateFlow()
 
     init {
-        if (handle.get<Boolean>("submitted") == true) submit()
+        if (handle.get<Boolean>("submitted") == true) startSearch(state.value.query)
     }
 
-    val episodes = Episodes(viewModelScope, watch)
+    val episodes = Episodes(viewModelScope, watch, onLanguage = { mode ->
+        update { it.copy(audio = mode) }
+    })
 
     fun select(show: Show?) {
         if (selection.value == show) return
         selection.value = show
-        episodes.open(show)
+        episodes.open(show, preferences.value.audio)
     }
 
-    fun toggle(show: Show) {
-        val current = favorites.value
-        favorites.value = if (current.any { it.key == show.key }) {
-            current.filterNot { it.key == show.key }
-        } else current + show
+    fun openResult(show: Show) {
+        val query = state.value.query
+        update { it.rememberQuery(query) }
+        select(show)
     }
+
+    fun toggle(show: Show) = update { it.toggle(show) }
 
     fun edit(query: String) {
         val previous = state.value
@@ -80,6 +98,7 @@ internal class SearchModel(
     fun submit(text: String = state.value.query) {
         val query = text.trim()
         if (query.isEmpty()) return edit("")
+        update { it.rememberQuery(query) }
         pending?.cancel()
         val current = state.value
         if (current.query.trim() == query &&

@@ -22,16 +22,17 @@ internal data class EpisodeState(
 internal class Episodes(
     private val scope: CoroutineScope,
     private val watch: suspend (Selection) -> String,
-    private val parser: CoroutineDispatcher = Dispatchers.Default
+    private val parser: CoroutineDispatcher = Dispatchers.Default,
+    private val onLanguage: (AudioMode) -> Unit = {}
 ) {
     private val mutable = MutableStateFlow<EpisodeState?>(null)
     val state = mutable.asStateFlow()
     private var job: Job? = null
 
-    fun open(show: Show?) {
+    fun open(show: Show?, preferred: AudioMode? = null) {
         job?.cancel()
         mutable.value = null
-        if (show != null) load(EpisodeState(show))
+        if (show != null) load(EpisodeState(show, preferred = preferred))
     }
 
     fun choose(number: String) {
@@ -42,7 +43,9 @@ internal class Episodes(
 
     fun language(mode: AudioMode) {
         val current = mutable.value ?: return
-        if (mode in current.modes) mutable.value = current.copy(preferred = mode)
+        if (mode !in current.modes) return
+        mutable.value = current.copy(preferred = mode)
+        onLanguage(mode)
     }
 
     fun retry() {

@@ -48,6 +48,8 @@ class InterfaceTest {
     @Test fun liveSearch() {
         org.junit.Assume.assumeTrue(androidx.test.platform.app.InstrumentationRegistry
             .getArguments().getString("liveSearch") == "true")
+        val model = SearchModel(androidx.lifecycle.SavedStateHandle(), lookup = Miruro()::search)
+        ui.runOnUiThread { ui.activity.setContent { AniApp(model = model) } }
         ui.onNode(hasSetTextAction()).performTextInput("Frieren")
         // No IME submission here. The pause alone must trigger the live query.
         ui.waitUntil(35000) {
@@ -143,6 +145,24 @@ class InterfaceTest {
         ui.onNodeWithContentDescription("Loading").assertDoesNotExist()
     }
 
+    @Test fun historyControls() {
+        layout(390, 1f, true)
+        ui.onNodeWithText("Frieren").performClick()
+        ui.onNodeWithContentDescription("Clear search").performClick()
+        ui.onNodeWithContentDescription("Remove Frieren from history").performClick()
+        ui.onNodeWithText("Recent searches").assertDoesNotExist()
+        ui.onNodeWithText("Mushishi").performClick()
+        ui.onNodeWithContentDescription("Clear search").performClick()
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Save searches").performClick().assertIsOff()
+        ui.onNodeWithText("Clear search history").performClick()
+        ui.onNodeWithText("Clear all").performClick()
+        ui.onNodeWithText("Done").performClick()
+        ui.onNodeWithText("Frieren").performClick()
+        ui.onNodeWithContentDescription("Clear search").performClick()
+        ui.onNodeWithText("Recent searches").assertDoesNotExist()
+    }
+
     @Test fun browseAndSave() {
         layout(390, 1f, true)
         snapshot("home")
@@ -158,7 +178,7 @@ class InterfaceTest {
         ui.onNodeWithContentDescription("Search catalog").performClick()
         ui.onNodeWithText("No matches. Try a different title.").assertExists()
         ui.onNodeWithContentDescription("Clear search").performClick()
-        ui.onNodeWithText("Frieren").assertExists()
+        ui.onNodeWithText("FEATURED SEARCH").assertExists()
     }
 
     private fun layout(width: Int, scale: Float, dark: Boolean) {

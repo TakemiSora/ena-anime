@@ -1,5 +1,7 @@
 package dev.anigui
 
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -15,7 +17,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { AniApp() }
+        setContent {
+            val model = viewModel<SearchModel> {
+                SearchModel(createSavedStateHandle(), library = (application as AniApplication).library,
+                    lookup = Miruro()::search)
+            }
+            AniApp(model = model)
+        }
     }
 }
 

@@ -33,21 +33,24 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 
 private val suggestions = listOf("Mushishi", "Mob Psycho 100", "Samurai Champloo", "Violet Evergarden")
 private val Show.artIndex get() = key.hashCode() and Int.MAX_VALUE
 
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel = viewModel()) {
-    var dynamic by rememberSaveable { mutableStateOf(false) }
+internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel) {
+    val preferences by model.preferences.collectAsStateWithLifecycle()
+    val dynamic = preferences.dynamic
+    val storageError by model.storageError.collectAsStateWithLifecycle()
+    var expandedHistory by rememberSaveable { mutableStateOf(false) }
+    var clearHistory by rememberSaveable { mutableStateOf(false) }
     var savedTab by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
     val state by model.state.collectAsStateWithLifecycle()
     val query = state.query
     val chosen by model.selected.collectAsStateWithLifecycle()
-    val saved by model.saved.collectAsStateWithLifecycle()
+    val saved = preferences.shows
     val list = rememberLazyListState()
     val focus = LocalFocusManager.current
     val savedList = rememberLazyListState()
@@ -131,6 +134,29 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel = 
                                     when (results) {
                                         Results.Idle -> {
                                             if (query.isBlank()) {
+                                                val recent = preferences.recent
+                                                if (recent.isNotEmpty()) {
+                                                    item {
+                                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                                            Text("Recent searches", Modifier.weight(1f), fontWeight = Bold)
+                                                            if (recent.size > 3) TextButton({ expandedHistory = !expandedHistory }) {
+                                                                Text(if (expandedHistory) "Show less" else "Show all")
+                                                            }
+                                                        }
+                                                    }
+                                                    items(if (expandedHistory) recent else recent.take(3), key = { "recent-$it" }) { term ->
+                                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                                            Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable { search(term) },
+                                                                verticalAlignment = Alignment.CenterVertically) {
+                                                                Icon(Icons.Default.Search, null)
+                                                                Text(term, Modifier.padding(horizontal = 12.dp), maxLines = 2)
+                                                            }
+                                                            IconButton({ model.update { it.copy(recent = it.recent - term) } }) {
+                                                                Icon(Icons.Default.Close, "Remove $term from history")
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                                 item("featured") {
                                                     Spacer(Modifier.height(20.dp))
                                                     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp))
@@ -176,7 +202,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel = 
                                                     chosen?.key == show.key, groupShape(i, rows.size),
                                                     Modifier.animateItem(fadeInSpec = effects, placementSpec = spatial, fadeOutSpec = effects)) {
                                                     focus.clearFocus()
-                                                    model.select(show)
+                                                    if (savedTab) model.select(show) else model.openResult(show)
                                                 }
                                             }
                                         }
@@ -202,14 +228,44 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel = 
                     }
                 }
             }
-            if (settings) AlertDialog(onDismissRequest = { settings = false },
+            if (storageError) AlertDialog(onDismissRequest = { model.storageError.value = false },
+                title = { Text("Storage unavailable") },
+                text = { Text("Your changes may not be saved. Check device storage and reopen ani-gui.") },
+                confirmButton = { TextButton({ model.storageError.value = false }) { Text("OK") } })
+            if (clearHistory) AlertDialog(onDismissRequest = { clearHistory = false },
+                title = { Text("Clear all recent searches?") },
+                text = { Text("Your saved series will stay in Saved.") },
+                confirmButton = { TextButton({
+                    model.update { it.copy(recent = emptyList()) }
+                    clearHistory = false
+                }) { Text("Clear all") } },
+                dismissButton = { TextButton({ clearHistory = false }) { Text("Cancel") } })
+            if (settings && !clearHistory) AlertDialog(onDismissRequest = { settings = false },
                 title = { Text("Settings") }, text = {
-                    Column {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
                         if (Build.VERSION.SDK_INT >= 31) Row(Modifier.fillMaxWidth()
-                            .toggleable(dynamic, role = Role.Switch) { dynamic = it },
+                            .toggleable(dynamic, role = Role.Switch) { value -> model.update { it.copy(dynamic = value) } },
                             verticalAlignment = Alignment.CenterVertically) {
                             Text("Dynamic color", Modifier.weight(1f))
                             Switch(dynamic, null)
+                        }
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .toggleable(preferences.record, role = Role.Switch) { value ->
+                                model.update { it.copy(record = value) }
+                            }, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Save searches", Modifier.weight(1f))
+                            Switch(preferences.record, null)
+                        }
+                        TextButton({ clearHistory = true }, enabled = preferences.recent.isNotEmpty()) {
+                            Text("Clear search history")
+                        }
+                        Text("Preferred audio", fontWeight = Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(null, AudioMode.SUB, AudioMode.DUB).forEach { mode ->
+                                FilterChip(preferences.audio == mode,
+                                    { model.update { it.copy(audio = mode) } },
+                                    label = { Text(mode?.label ?: "Auto") })
+                            }
                         }
                         var loading by remember { mutableStateOf(false) }
                         TextButton({ loading = !loading }) {
@@ -217,7 +273,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel = 
                             if (loading) CatalogLoading()
                         }
                         Text("Live search", Modifier.padding(top = 16.dp), fontWeight = Bold)
-                        Text("Search text goes to Miruro after a half-second pause or when you submit. Saved titles last for this session. Episode playback is not connected yet.")
+                        Text("Search text goes to Miruro after a half-second pause or when you submit. Favorites and recent searches stay on this device.")
                     }
                 }, confirmButton = { TextButton({ settings = false }) { Text("Done") } })
         }
