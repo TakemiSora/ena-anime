@@ -5,19 +5,20 @@ import org.junit.Test
 
 class LibraryTest {
     @Test fun historyBoundDeduplicationAndPause() {
-        val full = (1..25).fold(LibraryState()) { state, n -> state.rememberQuery("Title $n") }
+        val full = (1..25).fold(LibraryState()) { state, n -> state.opened(Show("$n", null, "Title $n")) }
         assertEquals(20, full.recent.size)
-        assertEquals("Title 6", full.recent.last())
-        val moved = full.rememberQuery(" title 9 ")
-        assertEquals("title 9", moved.recent.first())
+        assertEquals("6", full.recent.last().key)
+        val moved = full.opened(Show("9", null, "Updated"))
+        assertEquals("Updated", moved.recent.first().title)
         assertEquals(20, moved.recent.size)
-        assertFalse("Title 9" in moved.recent)
-        assertEquals(moved.recent, moved.copy(record = false).rememberQuery("private").recent)
+        assertEquals(1, moved.recent.count { it.key == "9" })
+        assertEquals(moved.recent, moved.copy(record = false).opened(Show("x", null, "Private")).recent)
     }
 
     @Test fun sameTitleDifferentIds() {
         val a = Show("a", null, "Same")
         val b = a.copy(key = "b")
+        assertEquals(listOf(b, a), LibraryState().opened(a).opened(b).recent)
         val saved = LibraryState().toggle(a).toggle(b)
         assertEquals(listOf(b, a), saved.shows)
         assertEquals(listOf(b), saved.toggle(a.copy(title = "Updated")).shows)

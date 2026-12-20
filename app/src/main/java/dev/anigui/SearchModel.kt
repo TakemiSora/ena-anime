@@ -62,14 +62,9 @@ internal class SearchModel(
 
     fun select(show: Show?) {
         if (selection.value == show) return
+        if (show != null) update { it.opened(show) }
         selection.value = show
         episodes.open(show, preferences.value.audio)
-    }
-
-    fun openResult(show: Show) {
-        val query = state.value.query
-        update { it.rememberQuery(query) }
-        select(show)
     }
 
     fun toggle(show: Show) = update { it.toggle(show) }
@@ -90,7 +85,7 @@ internal class SearchModel(
         if (query.isNotBlank()) {
             pending = viewModelScope.launch {
                 delay(500)
-                startSearch(state.value.query, automatic = true)
+                startSearch(state.value.query)
             }
         }
     }
@@ -98,7 +93,6 @@ internal class SearchModel(
     fun submit(text: String = state.value.query) {
         val query = text.trim()
         if (query.isEmpty()) return edit("")
-        update { it.rememberQuery(query) }
         pending?.cancel()
         val current = state.value
         if (current.query.trim() == query &&
@@ -107,7 +101,7 @@ internal class SearchModel(
         startSearch(query)
     }
 
-    private fun startSearch(text: String, automatic: Boolean = false) {
+    private fun startSearch(text: String) {
         request?.cancel()
         val query = text.trim()
         handle["query"] = text
@@ -129,9 +123,6 @@ internal class SearchModel(
                 })
             }
             ensureActive()
-            if (automatic && result is Results.Ready && preferences.value.automatic) {
-                update { if (it.automatic) it.rememberQuery(query) else it }
-            }
             mutable.value = state.value.copy(results = result)
         }
     }

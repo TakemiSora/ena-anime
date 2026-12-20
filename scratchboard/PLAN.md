@@ -42,7 +42,7 @@ The phone displayed [28 episodes](phase3b/episodes.png) for Frieren. [Episode 2]
 
 ## 3C. Persistence verified
 
-Preferences DataStore keeps favorites, recent searches, dynamic color and preferred audio in private non-backup storage. History holds 20 distinct queries. Explicit submissions and opening a result are recorded. Use History beside Settings to view the list with or without a query. Successful automatic searches are recorded only when Save automatic searches is enabled. Settings can pause recording or clear history. The last explicit audio selection becomes the default until changed or reset to Auto. Separate instrumentation runs verified storage across process restarts using isolated records.
+Preferences DataStore keeps favorites, the last 20 distinct opened series, dynamic color and preferred audio in private non-backup storage. The History tab lists series by most recent opening from Discover, Saved or History. Searches alone do not add entries. The migration drops the previous query list while retaining favorites and the pause setting. Remove individual entries or clear the list from History. Settings can pause recording. The last explicit audio selection becomes the default until changed or reset to Auto.
 
 ## 4. Playback
 

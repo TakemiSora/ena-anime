@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+private enum class Tab { DISCOVER, SAVED, HISTORY }
+
 private val suggestions = listOf("Mushishi", "Mob Psycho 100", "Samurai Champloo", "Violet Evergarden")
 private val Show.artIndex get() = key.hashCode() and Int.MAX_VALUE
 
@@ -43,10 +45,8 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel) {
     val preferences by model.preferences.collectAsStateWithLifecycle()
     val dynamic = preferences.dynamic
     val storageError by model.storageError.collectAsStateWithLifecycle()
-    var expandedHistory by rememberSaveable { mutableStateOf(false) }
-    var history by rememberSaveable { mutableStateOf(false) }
     var clearHistory by rememberSaveable { mutableStateOf(false) }
-    var savedTab by rememberSaveable { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf(Tab.DISCOVER) }
     var settings by rememberSaveable { mutableStateOf(false) }
     val state by model.state.collectAsStateWithLifecycle()
     val query = state.query
@@ -55,6 +55,13 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel) {
     val list = rememberLazyListState()
     val focus = LocalFocusManager.current
     val savedList = rememberLazyListState()
+    val historyList = rememberLazyListState()
+    fun navigate(next: Tab) {
+        focus.clearFocus()
+        model.select(null)
+        tab = next
+        if (next == Tab.HISTORY) historyList.requestScrollToItem(0)
+    }
     val scope = rememberCoroutineScope()
     fun search(text: String) {
         focus.clearFocus()
@@ -68,7 +75,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel) {
             val navigation = remember { SeekableTransitionState(destination) }
             val transition = rememberTransition(navigation, label = "Series navigation")
             LaunchedEffect(destination) { navigation.animateTo(destination) }
-            PredictiveBackHandler(chosen != null || savedTab || query.isNotEmpty()) { events ->
+            PredictiveBackHandler(chosen != null || tab != Tab.DISCOVER || query.isNotEmpty()) { events ->
                 try {
                     events.collect { event ->
                         if (!wide && chosen != null && navigation.currentState == chosen &&
@@ -77,7 +84,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel) {
                     }
                     when {
                         chosen != null -> model.select(null)
-                        savedTab -> savedTab = false
+                        tab != Tab.DISCOVER -> navigate(Tab.DISCOVER)
                         else -> model.edit("")
                     }
                 } catch (cancel: CancellationException) {
@@ -99,8 +106,17 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel) {
                     Row {
                         if (screen == null) {
                             Column(Modifier.weight(1f)) {
-                                val results = if (savedTab) Results.Ready(saved) else state.results
-                                LazyColumn(Modifier.weight(1f), if (savedTab) savedList else list, contentPadding = PaddingValues(18.dp, 10.dp)) {
+                                val results = when (tab) {
+                                    Tab.DISCOVER -> state.results
+                                    Tab.SAVED -> Results.Ready(saved)
+                                    Tab.HISTORY -> Results.Ready(preferences.recent)
+                                }
+                                val scroll = when (tab) {
+                                    Tab.DISCOVER -> list
+                                    Tab.SAVED -> savedList
+                                    Tab.HISTORY -> historyList
+                                }
+                                LazyColumn(Modifier.weight(1f), scroll, contentPadding = PaddingValues(18.dp, 10.dp)) {
                                     item {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Surface(shape = RoundedCornerShape(13.dp), color = MaterialTheme.colorScheme.primary) {
@@ -108,11 +124,10 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel) {
                                             }
                                             Text("ani-gui", Modifier.padding(start = 10.dp).weight(1f),
                                                 style = MaterialTheme.typography.headlineSmall, fontWeight = Bold)
-                                            TextButton({ focus.clearFocus(); history = true }) { Text("History") }
                                             IconButton(onClick = { settings = true }) { Icon(Icons.Default.Settings, "Settings") }
                                         }
                                         Spacer(Modifier.height(16.dp))
-                                        if (!savedTab) {
+                                        if (tab == Tab.DISCOVER) {
                                             var searching by remember { mutableStateOf(false) }
                                             val inset by animateDpAsState(if (searching) 0.dp else 5.dp,
                                                 MaterialTheme.motionScheme.fastSpatialSpec(), label = "Search width")
@@ -136,29 +151,6 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel) {
                                     when (results) {
                                         Results.Idle -> {
                                             if (query.isBlank()) {
-                                                val recent = preferences.recent
-                                                if (recent.isNotEmpty()) {
-                                                    item {
-                                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                                            Text("Recent searches", Modifier.weight(1f), fontWeight = Bold)
-                                                            if (recent.size > 3) TextButton({ expandedHistory = !expandedHistory }) {
-                                                                Text(if (expandedHistory) "Show less" else "Show all")
-                                                            }
-                                                        }
-                                                    }
-                                                    items(if (expandedHistory) recent else recent.take(3), key = { "recent-$it" }) { term ->
-                                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                                            Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable { search(term) },
-                                                                verticalAlignment = Alignment.CenterVertically) {
-                                                                Icon(Icons.Default.Search, null)
-                                                                Text(term, Modifier.padding(horizontal = 12.dp), maxLines = 2)
-                                                            }
-                                                            IconButton({ model.update { it.copy(recent = it.recent - term) } }) {
-                                                                Icon(Icons.Default.Close, "Remove $term from history")
-                                                            }
-                                                        }
-                                                    }
-                                                }
                                                 item("featured") {
                                                     Spacer(Modifier.height(20.dp))
                                                     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp))
@@ -194,27 +186,55 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel) {
                                         }
                                         is Results.Ready -> {
                                             val rows = results.shows
-                                            item { SectionTitle(if (savedTab) "Saved" else "Results (${rows.size})") }
+                                            item {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Box(Modifier.weight(1f)) {
+                                                        SectionTitle(when (tab) {
+                                                            Tab.DISCOVER -> "Results (${rows.size})"
+                                                            Tab.SAVED -> "Saved"
+                                                            Tab.HISTORY -> "Recently opened"
+                                                        })
+                                                    }
+                                                    if (tab == Tab.HISTORY && rows.isNotEmpty()) {
+                                                        TextButton({ clearHistory = true }) { Text("Clear history") }
+                                                    }
+                                                }
+                                                if (tab == Tab.HISTORY && !preferences.record) {
+                                                    Text("History is paused in Settings.", Modifier.padding(bottom = 12.dp))
+                                                }
+                                            }
                                             if (rows.isEmpty()) item {
-                                                Text(if (savedTab) "Save a series to find it here." else "No matches. Try a different title.")
-                                                TextButton({ savedTab = false; model.edit("") }) { Text("Browse all") }
+                                                Text(when (tab) {
+                                                    Tab.DISCOVER -> "No matches. Try a different title."
+                                                    Tab.SAVED -> "Save a series to find it here."
+                                                    Tab.HISTORY -> "Open a series to see it here."
+                                                })
+                                                TextButton({ navigate(Tab.DISCOVER); model.edit("") }) { Text("Browse all") }
                                             }
                                             itemsIndexed(rows, key = { _, show -> show.key }) { i, show ->
                                                 CatalogRow(show.title, show.metadata, show.artIndex, art(show.key),
                                                     chosen?.key == show.key, groupShape(i, rows.size),
-                                                    Modifier.animateItem(fadeInSpec = effects, placementSpec = spatial, fadeOutSpec = effects)) {
+                                                    Modifier.animateItem(fadeInSpec = effects, placementSpec = spatial, fadeOutSpec = effects),
+                                                    remove = if (tab != Tab.HISTORY) null else ({
+                                                        model.update { library ->
+                                                            library.copy(recent = library.recent.filterNot { it.key == show.key })
+                                                        }
+                                                    })) {
                                                     focus.clearFocus()
-                                                    if (savedTab) model.select(show) else model.openResult(show)
+                                                    model.select(show)
                                                 }
                                             }
                                         }
                                     }
                                 }
                                 NavigationBar(windowInsets = WindowInsets(0)) {
-                                    NavigationBarItem(!savedTab, { savedTab = false; model.select(null) },
+                                    NavigationBarItem(tab == Tab.DISCOVER, { navigate(Tab.DISCOVER) },
                                         { Icon(Icons.Default.Search, null) }, label = { Text("Discover") })
-                                    NavigationBarItem(savedTab, { savedTab = true; model.select(null) },
+                                    NavigationBarItem(tab == Tab.SAVED, { navigate(Tab.SAVED) },
                                         { Icon(Icons.Default.Favorite, null) }, label = { Text("Saved") })
+                                    NavigationBarItem(tab == Tab.HISTORY, { navigate(Tab.HISTORY) },
+                                        { Icon(androidx.compose.ui.res.painterResource(R.drawable.history), null) },
+                                        label = { Text("History") })
                                 }
                             }
                         }
@@ -234,38 +254,8 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel) {
                 title = { Text("Storage unavailable") },
                 text = { Text("Your changes may not be saved. Check device storage and reopen ani-gui.") },
                 confirmButton = { TextButton({ model.storageError.value = false }) { Text("OK") } })
-            if (history && !clearHistory) AlertDialog(onDismissRequest = { history = false },
-                title = { Text("Search history") },
-                text = {
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                        if (!preferences.record) Text("Saving is paused in Settings.")
-                        if (preferences.recent.isEmpty()) {
-                            Text("No saved searches yet.")
-                            if (preferences.record && !preferences.automatic) {
-                                Text("Press Search or open a result to save a search.")
-                            }
-                        }
-                        preferences.recent.forEach { term ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(term, Modifier.weight(1f).clickable {
-                                    history = false
-                                    savedTab = false
-                                    model.select(null)
-                                    search(term)
-                                }.heightIn(min = 48.dp).padding(vertical = 12.dp))
-                                IconButton({ model.update { it.copy(recent = it.recent - term) } }) {
-                                    Icon(Icons.Default.Close, "Delete $term")
-                                }
-                            }
-                        }
-                    }
-                },
-                dismissButton = {
-                    if (preferences.recent.isNotEmpty()) TextButton({ clearHistory = true }) { Text("Clear history") }
-                },
-                confirmButton = { TextButton({ history = false }) { Text("Done") } })
             if (clearHistory) AlertDialog(onDismissRequest = { clearHistory = false },
-                title = { Text("Clear all recent searches?") },
+                title = { Text("Clear series history?") },
                 text = { Text("Your saved series will stay in Saved.") },
                 confirmButton = { TextButton({
                     model.update { it.copy(recent = emptyList()) }
@@ -285,18 +275,8 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel) {
                             .toggleable(preferences.record, role = Role.Switch) { value ->
                                 model.update { it.copy(record = value) }
                             }, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Save searches", Modifier.weight(1f))
+                            Text("Save series history", Modifier.weight(1f))
                             Switch(preferences.record, null)
-                        }
-                        if (preferences.record) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .toggleable(preferences.automatic, role = Role.Switch) { value ->
-                                model.update { it.copy(automatic = value) }
-                            }, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Save automatic searches", Modifier.weight(1f))
-                            Switch(preferences.automatic, null)
-                        }
-                        TextButton({ clearHistory = true }, enabled = preferences.recent.isNotEmpty()) {
-                            Text("Clear search history")
                         }
                         Text("Preferred audio", fontWeight = Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -340,7 +320,8 @@ private fun SectionTitle(title: String) {
 
 @Composable
 private fun CatalogRow(title: String, metadata: String, index: Int, art: Modifier,
-                       selected: Boolean, shape: RoundedCornerShape, modifier: Modifier = Modifier, open: () -> Unit) {
+                       selected: Boolean, shape: RoundedCornerShape, modifier: Modifier = Modifier,
+                       remove: (() -> Unit)? = null, open: () -> Unit) {
     Surface(onClick = open, modifier = modifier, shape = shape,
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -350,7 +331,9 @@ private fun CatalogRow(title: String, metadata: String, index: Int, art: Modifie
                 if (metadata.isNotEmpty()) Text(metadata, style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(if (art == Modifier && metadata.isEmpty()) Icons.Default.Search else Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+            if (remove != null) {
+                IconButton(remove) { Icon(Icons.Default.Close, "Remove $title from history") }
+            } else Icon(if (art == Modifier && metadata.isEmpty()) Icons.Default.Search else Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
         }
     }
     Spacer(Modifier.height(3.dp))

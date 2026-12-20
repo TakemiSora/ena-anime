@@ -17,7 +17,7 @@ class RestartTest {
         val store = Library(file)
         val expected = LibraryState(
             shows = listOf(Show("abc", 123, "海の \"Test\"", "TV", 2024, 12), Show("def", null, "Other")),
-            recent = listOf("テスト", "Query"), record = false, dynamic = true, audio = AudioMode.DUB
+            recent = listOf(Show("history", 12, "テスト", "TV", 2025, 24)), record = false, dynamic = true, audio = AudioMode.DUB
         )
         if (action == "write") {
             store.change { expected }

@@ -1,6 +1,7 @@
 package dev.anigui
 
 import android.app.Application
+import androidx.datastore.core.DataMigration
 import androidx.datastore.preferences.core.*
 import java.io.File
 import kotlinx.coroutines.flow.*
@@ -13,16 +14,14 @@ class AniApplication : Application() {
 
 internal data class LibraryState(
     val shows: List<Show> = emptyList(),
-    val recent: List<String> = emptyList(),
+    val recent: List<Show> = emptyList(),
     val record: Boolean = true,
-    val automatic: Boolean = false,
     val dynamic: Boolean = false,
     val audio: AudioMode? = null
 ) {
-    fun rememberQuery(text: String): LibraryState {
-        val query = text.trim()
-        if (!record || query.isBlank()) return this
-        return copy(recent = (listOf(query) + recent.filterNot { it.equals(query, true) }).take(20))
+    fun opened(show: Show): LibraryState {
+        if (!record) return this
+        return copy(recent = (listOf(show) + recent.filterNot { it.key == show.key }).take(20))
     }
 
     fun toggle(show: Show): LibraryState {
@@ -32,24 +31,49 @@ internal data class LibraryState(
 }
 
 private val favoritesKey = stringPreferencesKey("favorites")
-private val historyKey = stringPreferencesKey("history")
-private val automaticKey = booleanPreferencesKey("automaticHistory")
+private val historyKey = stringPreferencesKey("openedSeries")
+
+private object RetireQueryHistory : DataMigration<Preferences> {
+    private val terms = stringPreferencesKey("history")
+    private val automatic = booleanPreferencesKey("automaticHistory")
+    override suspend fun shouldMigrate(currentData: Preferences) =
+        terms in currentData || automatic in currentData
+    override suspend fun migrate(currentData: Preferences): Preferences =
+        currentData.toMutablePreferences().apply {
+            remove(terms)
+            remove(automatic)
+        }.toPreferences()
+    override suspend fun cleanUp() = Unit
+}
+
 private val recordKey = booleanPreferencesKey("record")
 private val dynamicKey = booleanPreferencesKey("dynamic")
 private val audioKey = stringPreferencesKey("audio")
 
+private fun encodeShows(shows: List<Show>): String {
+    val rows = JSONArray()
+    shows.forEach { show ->
+        rows.put(JSONObject().put("key", show.key).put("id", show.aniListId)
+            .put("title", show.title).put("format", show.format)
+            .put("year", show.year).put("count", show.episodeCount))
+    }
+    return rows.toString()
+}
+
+private fun decodeShows(value: String?): List<Show> {
+    val rows = JSONArray(value ?: "[]")
+    return List(rows.length()) {
+        val row = rows.getJSONObject(it)
+        Show(row.getString("key"), row.optInt("id").takeIf { it > 0 }, row.getString("title"),
+            row.optString("format").ifBlank { null }, row.optInt("year").takeIf { it > 0 },
+            row.optInt("count").takeIf { it > 0 })
+    }
+}
+
 private fun decode(prefs: Preferences): LibraryState {
-    val shows = JSONArray(prefs[favoritesKey] ?: "[]")
-    val history = JSONArray(prefs[historyKey] ?: "[]")
     return LibraryState(
-        shows = List(shows.length()) {
-            val row = shows.getJSONObject(it)
-            Show(row.getString("key"), row.optInt("id").takeIf { it > 0 }, row.getString("title"),
-                row.optString("format").ifBlank { null }, row.optInt("year").takeIf { it > 0 },
-                row.optInt("count").takeIf { it > 0 })
-        },
-        recent = List(history.length()) { history.getString(it) },
-        automatic = prefs[automaticKey] ?: false,
+        shows = decodeShows(prefs[favoritesKey]),
+        recent = decodeShows(prefs[historyKey]),
         record = prefs[recordKey] ?: true,
         dynamic = prefs[dynamicKey] ?: false,
         audio = AudioMode.entries.find { it.name == prefs[audioKey] }
@@ -57,7 +81,7 @@ private fun decode(prefs: Preferences): LibraryState {
 }
 
 internal class Library(file: File? = null) {
-    private val store = file?.let { PreferenceDataStoreFactory.create { it } }
+    private val store = file?.let { PreferenceDataStoreFactory.create(migrations = listOf(RetireQueryHistory)) { it } }
     private val memory = MutableStateFlow(LibraryState())
     val data: Flow<LibraryState> = store?.data?.map(::decode) ?: memory
 
@@ -66,17 +90,8 @@ internal class Library(file: File? = null) {
         store.edit { prefs ->
             val before = decode(prefs)
             val after = transform(before)
-            if (before.shows != after.shows) {
-                val rows = JSONArray()
-                after.shows.forEach { show ->
-                    rows.put(JSONObject().put("key", show.key).put("id", show.aniListId)
-                        .put("title", show.title).put("format", show.format)
-                        .put("year", show.year).put("count", show.episodeCount))
-                }
-                prefs[favoritesKey] = rows.toString()
-            }
-            if (before.recent != after.recent) prefs[historyKey] = JSONArray(after.recent).toString()
-            prefs[automaticKey] = after.automatic
+            if (before.shows != after.shows) prefs[favoritesKey] = encodeShows(after.shows)
+            if (before.recent != after.recent) prefs[historyKey] = encodeShows(after.recent)
             prefs[recordKey] = after.record
             prefs[dynamicKey] = after.dynamic
             if (after.audio == null) prefs.remove(audioKey) else prefs[audioKey] = after.audio.name
