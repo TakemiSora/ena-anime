@@ -16,7 +16,7 @@ Prefer a native Kotlin client with no Termux installation. Keep each provider is
 
 - The device parsed 24 matches, identified Frieren by AniList ID 154587 and found all 28 episodes. Episode 1 yielded 12 sub and 8 dub candidates. With server-supplied playback headers, Media3 decoded video in both modes on two runs.
 - Offline tests cover malformed responses, retries, fractional episode labels, source filtering and language preservation. See BUILD.md for the live test.
-- This proves feasibility for one episode. Audible language, subtitle rendering, long playback and visible controls still need testing. No Termux or external player is required for this path.
+- This proves feasibility for one episode. Phase 4A verified the visible controls. Audible language, subtitle rendering and long playback still need testing. No Termux or external player is required for this path.
 
 ## 2. Preview installed and tested
 
@@ -46,7 +46,7 @@ Preferences DataStore keeps favorites, the last 20 distinct opened series, dynam
 
 ## 4. Playback
 
-- 4A. Embed the Media3 player and test playback and return navigation.
+- 4A verified. The embedded Media3 player resolves fresh sources for the selected episode and language, supports pause, seek, skip and replay, and returns to the series without changing the selection. The phone test used muted Dub playback for Frieren episode 1.
 - 4B. Verify subtitles, audio choice, quality and fullscreen controls.
 - 4C. Save actual playback position and support resume and next episode.
 

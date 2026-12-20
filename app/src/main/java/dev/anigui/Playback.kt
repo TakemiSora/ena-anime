@@ -54,8 +54,12 @@ internal fun parseSources(page: String): List<Source> {
 }
 
 // Try different hosts first and never change language implicitly.
-internal fun List<Source>.tryPlayback(mode: AudioMode, attempt: (Source) -> Boolean): Boolean {
+internal fun List<Source>.candidates(mode: AudioMode): List<Source> {
     val matching = filter { it.mode == mode }
     val hosts = matching.distinctBy { URI(it.address).host }
-    return (hosts + matching).distinct().take(4).any(attempt)
+    return (hosts + matching).distinct().take(4)
 }
+
+
+internal fun List<Source>.tryPlayback(mode: AudioMode, attempt: (Source) -> Boolean): Boolean =
+    candidates(mode).any(attempt)

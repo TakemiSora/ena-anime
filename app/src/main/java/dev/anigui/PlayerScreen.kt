@@ -1,0 +1,200 @@
+package dev.anigui
+
+import android.view.SurfaceView
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.media3.common.*
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import java.io.IOException
+import java.util.Locale
+import kotlinx.coroutines.delay
+
+@Composable
+internal fun PlayerScreen(
+    selection: Selection, mode: AudioMode, episodes: Episodes, muted: Boolean, close: () -> Unit
+) {
+    Dialog(onDismissRequest = close, properties = DialogProperties(
+        dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false
+    )) {
+        var sources by remember { mutableStateOf(emptyList<Source>()) }
+        var attempt by remember { mutableIntStateOf(0) }
+        var retry by remember { mutableIntStateOf(0) }
+        var error by remember { mutableStateOf<String?>(null) }
+        var position by rememberSaveable { mutableLongStateOf(0L) }
+        var play by rememberSaveable { mutableStateOf(true) }
+        LaunchedEffect(retry) {
+            try {
+                sources = episodes.resolve(selection, mode)
+                if (sources.isEmpty()) error = "No ${mode.label} stream is available for this episode."
+            } catch (_: IOException) {
+                error = "Couldn’t load the stream. Check your connection."
+            }
+        }
+        Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Color.White) {
+            Column(Modifier.safeDrawingPadding()) {
+                Row(Modifier.fillMaxWidth().padding(end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to episodes") }
+                    Text(selection.show.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Ep. ${selection.number}  ·  ${mode.label}", style = MaterialTheme.typography.labelLarge)
+                }
+                val source = sources.getOrNull(attempt)
+                when {
+                    error != null -> Column(Modifier.fillMaxSize().padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Text(error.orEmpty())
+                        Button({
+                            error = null
+                            sources = emptyList()
+                            attempt = 0
+                            retry++
+                        }) { Text("Retry playback") }
+                    }
+                    source == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = Color.White)
+                    }
+                    else -> key(source) {
+                        Stream(source, muted, position, play, { offset, playing ->
+                            position = offset
+                            play = playing
+                        }) {
+                            if (attempt + 1 < sources.size) attempt++
+                            else error = "Couldn’t play episode ${selection.number} in ${mode.label}."
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun Stream(
+    source: Source, muted: Boolean, start: Long, autoplay: Boolean,
+    progress: (Long, Boolean) -> Unit, failed: () -> Unit
+) {
+    val context = LocalContext.current
+    val view = remember { SurfaceView(context) }
+    var player by remember { mutableStateOf<ExoPlayer?>(null) }
+    var ratio by remember { mutableFloatStateOf(16f / 9f) }
+    var firstFrame by remember { mutableStateOf(false) }
+    var buffering by remember { mutableStateOf(true) }
+    var ended by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf(autoplay) }
+    var duration by remember { mutableLongStateOf(0L) }
+    var position by remember { mutableLongStateOf(start) }
+    var drag by remember { mutableStateOf<Float?>(null) }
+
+    LifecycleStartEffect(source) {
+        firstFrame = false
+        buffering = true
+        val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(source.headers)
+        val engine = ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(http))
+            .setAudioAttributes(AudioAttributes.DEFAULT, !muted)
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+        if (muted) engine.volume = 0f
+        val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(size: VideoSize) {
+                if (size.height > 0 && size.width > 0) ratio = size.width * size.pixelWidthHeightRatio / size.height
+            }
+            override fun onRenderedFirstFrame() { firstFrame = true }
+            override fun onEvents(player: Player, events: Player.Events) {
+                buffering = player.playbackState == Player.STATE_BUFFERING
+                ended = player.playbackState == Player.STATE_ENDED
+                playing = player.playWhenReady
+                duration = player.duration.coerceAtLeast(0L)
+                view.keepScreenOn = player.isPlaying || (playing && buffering)
+            }
+            override fun onPlayerError(error: PlaybackException) { failed() }
+        }
+        engine.addListener(listener)
+        engine.setVideoSurfaceView(view)
+        engine.setMediaItem(source.mediaItem(), position)
+        engine.playWhenReady = playing
+        engine.prepare()
+        player = engine
+        onStopOrDispose {
+            position = engine.currentPosition.coerceAtLeast(0L)
+            player = null
+            engine.removeListener(listener)
+            view.keepScreenOn = false
+            engine.clearVideoSurfaceView(view)
+            engine.release()
+        }
+    }
+    LaunchedEffect(player) {
+        val engine = player ?: return@LaunchedEffect
+        while (player === engine) {
+            position = engine.currentPosition.coerceAtLeast(0L)
+            progress(position, engine.playWhenReady)
+            delay(300)
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            AndroidView({ view }, Modifier.aspectRatio(ratio).testTag(if (firstFrame) "video-frame" else "video"))
+            if (buffering) CircularProgressIndicator(color = Color.White)
+        }
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.extraLarge) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(clockTime(drag?.toLong() ?: position), style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.testTag("elapsed"))
+                    Slider(value = drag ?: position.toFloat(), onValueChange = { drag = it },
+                        modifier = Modifier.weight(1f).padding(horizontal = 10.dp).semantics { contentDescription = "Seek" },
+                        enabled = duration > 0, valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
+                        onValueChangeFinished = {
+                            drag?.let { player?.seekTo(it.toLong()) }
+                            drag = null
+                        })
+                    Text(if (duration > 0) clockTime(duration) else "--:--", style = MaterialTheme.typography.labelMedium)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    TextButton({ player?.seekTo((position - 10000).coerceAtLeast(0)) }, enabled = duration > 0) {
+                        Text("−10 s")
+                    }
+                    Button({
+                        player?.let {
+                            if (ended) { it.seekTo(0); it.play() }
+                            else if (playing) it.pause() else it.play()
+                        }
+                    }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        if (!playing || ended) Icon(Icons.Default.PlayArrow, null)
+                        Text(when { ended -> "Replay"; playing -> "Pause"; else -> "Play" })
+                    }
+                    TextButton({ player?.seekTo((position + 10000).coerceAtMost(duration)) }, enabled = duration > 0) {
+                        Text("+10 s")
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun clockTime(ms: Long): String {
+    val seconds = ms / 1000
+    return String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)
+}

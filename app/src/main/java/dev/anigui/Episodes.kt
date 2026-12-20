@@ -48,6 +48,11 @@ internal class Episodes(
         onLanguage(mode)
     }
 
+    suspend fun resolve(selection: Selection, mode: AudioMode): List<Source> {
+        val page = watch(selection)
+        return withContext(parser) { parseSources(page).candidates(mode) }
+    }
+
     fun retry() {
         mutable.value?.takeIf { it.error != null }?.let { load(it) }
     }

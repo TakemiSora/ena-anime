@@ -73,3 +73,15 @@ done
 ```
 
 Debug APK SHA-256 `d730a922a6eb7a16d9926841f71433d0c2b1048df7a123ee34a3c573585b148d`
+
+## Phase 4A
+
+Build and install both APKs with the UI runner as in Phase 2. Use the following command for the connected suite. The live playback test streams a video with the test player muted and uses an in-memory library.
+
+```bash
+adb -s "${ANDROID_SERIAL:?}" shell am instrument -w -e liveSearch true -e livePlayback true -e class dev.anigui.InterfaceTest dev.anigui.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+All 13 tests passed. The live test checks first-frame rendering, elapsed time, pause, forward seek, resume controls and return to the selected episode and mode. A separate fixture checks retry and exit on lookup failure. Actual audio and subtitle content were not verified.
+
+Debug APK SHA-256 `121667658088c997849bd8471139f4491f306933f7f4f623e339633c8a09e7e3`

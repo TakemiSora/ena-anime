@@ -41,7 +41,7 @@ private val Show.artIndex get() = key.hashCode() and Int.MAX_VALUE
 
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel) {
+internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, muted: Boolean = false) {
     val preferences by model.preferences.collectAsStateWithLifecycle()
     val dynamic = preferences.dynamic
     val storageError by model.storageError.collectAsStateWithLifecycle()
@@ -242,7 +242,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel) {
                         if (show != null) {
                             Box(Modifier.weight(1f)) {
                                 key(show.key) {
-                                    Details(show, model.episodes, art(show.key), saved.any { it.key == show.key },
+                                    Details(show, model.episodes, muted, art(show.key), saved.any { it.key == show.key },
                                         { model.select(null) }, { model.toggle(show) })
                                 }
                             }
@@ -341,10 +341,16 @@ private fun CatalogRow(title: String, metadata: String, index: Int, art: Modifie
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Details(show: Show, episodes: Episodes, artwork: Modifier, saved: Boolean, back: () -> Unit, toggle: () -> Unit) {
+private fun Details(show: Show, episodes: Episodes, muted: Boolean, artwork: Modifier, saved: Boolean, back: () -> Unit, toggle: () -> Unit) {
     val live by episodes.state.collectAsStateWithLifecycle()
     val state = live?.takeIf { it.show.key == show.key }
     val numbers = state?.numbers.orEmpty()
+    var playing by rememberSaveable(show.key) { mutableStateOf(false) }
+    if (playing && state?.number != null && state.selectedMode != null) {
+        PlayerScreen(Selection(show, state.number), checkNotNull(state.selectedMode), episodes, muted) {
+            playing = false
+        }
+    }
     val pin = LocalConfiguration.current.screenHeightDp > 500 && LocalDensity.current.fontScale < 1.5f
     LazyColumn(contentPadding = PaddingValues(18.dp, 10.dp)) {
         item {
@@ -367,8 +373,8 @@ private fun Details(show: Show, episodes: Episodes, artwork: Modifier, saved: Bo
             Spacer(Modifier.height(14.dp))
         }
         if (state != null) {
-            if (pin) stickyHeader { EpisodeOptions(state, episodes) }
-            else item { EpisodeOptions(state, episodes) }
+            if (pin) stickyHeader { EpisodeOptions(state, episodes) { playing = true } }
+            else item { EpisodeOptions(state, episodes) { playing = true } }
         }
         itemsIndexed(numbers, key = { _, number -> number }) { i, number ->
             val active = number == state?.number
@@ -389,11 +395,11 @@ private fun Details(show: Show, episodes: Episodes, artwork: Modifier, saved: Bo
     }
 }
 
-private val AudioMode.label get() = if (this == AudioMode.DUB) "Dub" else "Sub"
+internal val AudioMode.label get() = if (this == AudioMode.DUB) "Dub" else "Sub"
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun EpisodeOptions(state: EpisodeState, episodes: Episodes) {
+private fun EpisodeOptions(state: EpisodeState, episodes: Episodes, play: () -> Unit) {
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 10.dp)) {
         Text(state.number?.let { "Episode $it audio" } ?: "Episodes",
             style = MaterialTheme.typography.titleLarge, fontWeight = Bold,
@@ -431,6 +437,12 @@ private fun EpisodeOptions(state: EpisodeState, episodes: Episodes) {
                             }
                         }
                     }
+                }
+                Button(play, enabled = state.selectedMode != null,
+                    modifier = Modifier.padding(top = 10.dp).fillMaxWidth().heightIn(min = 56.dp)) {
+                    Icon(Icons.Default.PlayArrow, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Play episode ${state.number}")
                 }
                 Text("Episodes (${state.numbers.size})", Modifier.padding(top = 16.dp),
                     style = MaterialTheme.typography.titleMedium, fontWeight = Bold)

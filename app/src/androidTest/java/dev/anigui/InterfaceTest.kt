@@ -45,6 +45,56 @@ class InterfaceTest {
         }
     }
 
+    @Test fun playerRetryAndExit() {
+        var calls = 0
+        val model = fake {
+            if (++calls > 1) throw java.io.IOException("Fixture unavailable")
+            fixture
+        }
+        ui.runOnUiThread { ui.activity.setContent { AniApp(model = model, muted = true) } }
+        ui.onNodeWithText("Frieren").performClick()
+        ui.onNodeWithText(title).performClick()
+        waitForLabel("Play episode 1")
+        ui.onNodeWithText("Play episode 1").performScrollTo().performClick()
+        waitForLabel("Retry playback")
+        ui.onNodeWithText("Retry playback").performClick()
+        ui.waitUntil(5000) { calls == 3 }
+        ui.onNodeWithContentDescription("Back to episodes").performClick()
+        ui.onNodeWithText("Sub").assertIsSelected()
+        ui.onNodeWithText("Play episode 1").assertIsEnabled()
+    }
+
+    @Test fun livePlayback() {
+        org.junit.Assume.assumeTrue(androidx.test.platform.app.InstrumentationRegistry
+            .getArguments().getString("livePlayback") == "true")
+        val model = SearchModel(androidx.lifecycle.SavedStateHandle(), lookup = Miruro()::search)
+        ui.runOnUiThread { ui.activity.setContent { AniApp(model = model, muted = true) } }
+        ui.onNodeWithText("Frieren").performClick()
+        waitForLabel(title)
+        ui.onNodeWithText(title).performClick()
+        waitForLabel("Dub")
+        ui.onNodeWithText("Dub").performClick()
+        ui.onNodeWithText("Play episode 1").performScrollTo().performClick()
+        waitForLabel("Ep. 1  ·  Dub")
+        ui.waitUntil(60000) {
+            ui.onAllNodesWithTag("video-frame").fetchSemanticsNodes().isNotEmpty() &&
+                ui.onAllNodes(hasTestTag("elapsed") and !hasText("0:00")).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithTag("video-frame").assertIsDisplayed()
+        ui.onNodeWithText("Pause").performClick()
+        ui.onNodeWithText("Play").assertIsDisplayed()
+        ui.onNodeWithText("+10 s").performClick()
+        ui.waitUntil(10000) {
+            ui.onAllNodes(hasTestTag("elapsed") and hasText("0:1", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithText("−10 s").performClick()
+        ui.onNodeWithText("Play").performClick()
+        waitForLabel("Pause")
+        ui.onNodeWithContentDescription("Back to episodes").performClick()
+        ui.onNodeWithText("Dub").assertIsSelected()
+        ui.onNodeWithText("Play episode 1").assertIsEnabled()
+    }
+
     @Test fun liveSearch() {
         org.junit.Assume.assumeTrue(androidx.test.platform.app.InstrumentationRegistry
             .getArguments().getString("liveSearch") == "true")
