@@ -28,6 +28,18 @@ class CatalogProbe : Instrumentation() {
                 result.putBoolean("sub", "track:\"sub\"" in page || "track:\"ssub\"" in page)
                 result.putBoolean("dub", "track:\"dub\"" in page)
                 check(episodes.map { it.number }.containsAll((1..28).map { it.toString() }))
+                val sources = parseSources(page)
+                result.putInt("withHeaders", sources.count { it.headers.isNotEmpty() })
+                val outcomes = AudioMode.entries.map { mode ->
+                    result.putInt(mode.name, sources.count { it.mode == mode })
+                    var attempt = 0
+                    sources.tryPlayback(mode) { source ->
+                        val outcome = checkPlayer(source)
+                        result.putString(mode.name + attempt++, outcome)
+                        outcome == "framesDecoded"
+                    }
+                }
+                check(outcomes.all { it })
             }
         }.onFailure {
             result.putString("error", it.javaClass.simpleName)

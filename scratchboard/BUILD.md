@@ -27,7 +27,7 @@ Run `./gradlew :app:testDebugUnitTest` for offline fixtures. To include the live
 
 ### Native HTTP check
 
-With the matching debug app installed, run the dedicated instrumentation probe. This sends one fixed Frieren query to Miruro using Android HTTPS. Only the test APK contains the probe. The current test runner is dedicated to this check.
+With the matching debug app installed, run the dedicated instrumentation probe. This searches Miruro for Frieren, loads the first episode and briefly decodes sub and dub video offscreen with Media3 muted. It uses network data. Only the test APK contains the probe. The current test runner is dedicated to this check.
 
 ```bash
 ./gradlew :app:assembleDebugAndroidTest
@@ -35,4 +35,7 @@ adb -s "${ANDROID_SERIAL:?}" install -r app/build/outputs/apk/androidTest/debug/
 adb -s "${ANDROID_SERIAL:?}" shell am instrument -w -e live true dev.anigui.test/dev.anigui.CatalogProbe
 ```
 
-On 2026-12-20 Android returned HTTP 200 and 24 candidate records in 190,750 characters. The test checks field layout within the first 4 million characters. It does not validate every ID, resolve episodes or start playback. Test APK SHA-256 was `2a2bf71bef924054b5a4b6f2079a159af25598813ce2c1cb3a5c7de18d3bcc48`.
+Phase 1B passed on the paired phone. The probe requires at least three decoded frames and one second of playback progress in each mode. It does not listen to audio or check subtitle text. The app and test APK must come from the same build. Install the app first using the instructions above.
+
+- App SHA-256 `d789bfa178c3c28893ab17e8fcb40e709eecb1faa193d8429880ea1936a86a19`
+- Test SHA-256 `5446b26d90152b092ae8e2b6dc3a11135a28b4702832077b806b5fcd23e6ce65`

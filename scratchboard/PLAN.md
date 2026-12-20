@@ -10,10 +10,10 @@ The native debug APK builds in Fedora PRoot and launches on the paired Android p
 
 Prefer a native Kotlin client with no Termux installation. Keep each provider isolated behind Catalog. The app currently shows only its starter screen.
 
-- [ani-cli 5.2.4 source](https://github.com/pystardust/ani-cli/blob/61606c9c73ef8bdee47fc35f47545d5e94914e48/ani-cli) uses Miruro HTML for search and episode discovery. A Fedora search returned HTTP 403. Synthetic test probes cover the format only. The native Android probe returned HTTP 200 and found 24 records matching the expected field layout. Full parsing and episode lookup remain unverified.
-- AniList is an alternative metadata prototype. The live JVM test searched for Frieren and retrieved episode titles for ID 154587. Episode listings can be incomplete. Provider links are not direct media streams.
-- Seven tests passed including one live lookup. The signed APK installed and cold-launched. Android networking was verified separately through instrumentation. No playback was attempted.
-- Decide whether an independent metadata catalog fits the wrapper goal before proceeding. Keep playback feasibility open until a compatible source is tested. Avoid sending a search to multiple services automatically.
+- The standalone Kotlin backend follows [ani-cli 5.2.4](https://github.com/pystardust/ani-cli/blob/61606c9c73ef8bdee47fc35f47545d5e94914e48/ani-cli) for Miruro search and playback discovery. AniList remains a separate metadata prototype.
+- The device parsed 24 matches, identified Frieren by AniList ID 154587 and found all 28 episodes. Episode 1 yielded 12 sub and 8 dub candidates. With server-supplied playback headers, Media3 decoded video in both modes on two runs.
+- Offline tests cover malformed responses, retries, fractional episode labels, source filtering and language preservation. See BUILD.md for the live test.
+- This proves feasibility for one episode. Audible language, subtitle rendering, long playback and visible controls still need testing. No Termux or external player is required for this path.
 
 ## 2. Design the first screens
 
@@ -25,12 +25,12 @@ Prefer a native Kotlin client with no Termux installation. Keep each provider is
 
 ## 3. Connect search and episodes
 
-Connect Catalog to the UI and keep playback separate. Build screens against a fake implementation first. Use ViewModels and StateFlow for screen state, cancel stale searches and store preferences in DataStore.
+Connect the Miruro backend to the UI and keep playback separate. Build screens against a fake implementation first. Use ViewModels and StateFlow for screen state, cancel stale searches and store preferences in DataStore.
 
 1. Unit-test output parsing against recorded fixtures, including unexpected output and titles with punctuation.
 2. Run Compose tests for setup, empty results, retry, episode selection and back navigation.
 
-## 4. Playback feasibility
+## 4. Player interface and playback verification
 
 Test one selected episode, language availability and player compatibility. Verify actual playback separately from a launch.
 
