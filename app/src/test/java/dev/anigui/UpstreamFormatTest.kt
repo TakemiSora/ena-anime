@@ -1,34 +1,30 @@
 package dev.anigui
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
-// Synthetic ani-cli 5.2.4 format probes. Keep out of production until live responses can be verified.
 class UpstreamFormatTest {
-    private fun ids(html: String): List<String> {
-        require("items:[" in html && "],entityItems:" in html)
-        val items = html.substringAfter("items:[").substringBefore("],entityItems:")
-        if (items.isBlank()) return emptyList()
-        return items.removePrefix("{").split("},{id:").mapIndexed { index, item ->
-            val record = if (index == 0) item else "id:$item"
-            require("external_ids:{" in record && "title:{" in record)
-            Regex("id:\"([^\"]+)\"").find(record)!!.groupValues[1]
-        }
-    }
-
-    @Test fun duplicateTitles() {
+    @Test fun duplicateTitles() = runBlocking {
         val item = """external_ids:{anilist:["1"]},title:{romaji:"A"},format:"TV"}"""
-        assertEquals(listOf("x","y"), ids("""items:[{id:"x",$item,{id:"y",$item],entityItems:[]"""))
-        assertTrue(ids("items:[],entityItems:[]").isEmpty())
+        val catalog = Miruro { """items:[{id:"x",$item,{id:"y",$item],entityItems:[]""" }
+        val shows = catalog.search("A")
+        assertEquals(listOf("x", "y"), shows.map { it.key })
+        assertTrue(Miruro { "items:[],entityItems:[]" }.search("none").isEmpty())
     }
 
-    @Test(expected = IllegalArgumentException::class)
-    fun blockedPageIsNotEmpty() { ids("<title>Attention Required!</title>") }
+    @Test fun blockedPageAndRetry() = runBlocking {
+        var attempts = 0
+        val catalog = Miruro {
+            if (attempts++ == 0) "<title>Attention Required!</title>" else "items:[],entityItems:[]"
+        }
+        assertTrue(runCatching { catalog.search("A") }.exceptionOrNull() is PageChanged)
+        assertTrue(catalog.search("A").isEmpty())
+    }
 
-    @Test fun fractionalLabels() {
-        val numbers = Regex("""(?:[,{;]number:|\.number=)(\d+(?:\.\d+)?)""")
-            .findAll("{number:2},{number:1.5};a.number=1.5")
-            .map { it.groupValues[1] }.distinct().sortedBy { it.toBigDecimal() }.toList()
-        assertEquals(listOf("1.5","2"), numbers)
+    @Test fun fractionalLabels() = runBlocking {
+        val show = Show("id", null, "A")
+        val catalog = Miruro { "{number:2},{number:1.5};a.number=1.5" }
+        assertEquals(listOf("1.5", "2"), catalog.episodes(show).map { it.number })
     }
 }
