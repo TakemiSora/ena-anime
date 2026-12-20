@@ -49,7 +49,7 @@ class InterfaceTest {
         org.junit.Assume.assumeTrue(androidx.test.platform.app.InstrumentationRegistry
             .getArguments().getString("liveSearch") == "true")
         ui.onNode(hasSetTextAction()).performTextInput("Frieren")
-        ui.onNode(hasSetTextAction()).performImeAction()
+        // No IME submission here. The pause alone must trigger the live query.
         ui.waitUntil(35000) {
             ui.onAllNodes(hasText("Results (", substring = true)).fetchSemanticsNodes().isNotEmpty()
         }

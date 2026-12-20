@@ -34,7 +34,7 @@ Compact layouts use shared artwork, slide and fade navigation, and seekable pred
 
 ## 3A. Live search and metadata
 
-Search suggestions submit real queries. SearchModel owns the submitted query, current results, selection and session favorites. Miruro IDs distinguish duplicates. Display format, year and episode counts only when provided. Episode selection is covered in 3B.
+Search runs after 500 ms without a meaningful edit. Explicit submissions and suggestions run immediately. Clearing cancels pending searches. SearchModel owns the submitted query, current results, selection and session favorites. Miruro IDs distinguish duplicates. Display format, year and episode counts only when provided. Episode selection is covered in 3B.
 
 ## 3B. Episodes and language verified
 

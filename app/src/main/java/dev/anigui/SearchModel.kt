@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import java.io.IOException
 import java.net.SocketTimeoutException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +30,7 @@ internal class SearchModel(
 
     private val mutable = MutableStateFlow(SearchState(handle["query"] ?: ""))
     val state = mutable.asStateFlow()
+    private var pending: Job? = null
     private var request: Job? = null
     private val favorites = MutableStateFlow<List<Show>>(emptyList())
     val saved = favorites.asStateFlow()
@@ -55,20 +57,43 @@ internal class SearchModel(
     }
 
     fun edit(query: String) {
-        request?.cancel()
+        val previous = state.value
+        if (query == previous.query) return
         select(null)
-        handle["submitted"] = false
         handle["query"] = query
+        if (query.trim() == previous.query.trim()) {
+            mutable.value = previous.copy(query = query)
+            return
+        }
+        pending?.cancel()
+        request?.cancel()
+        handle["submitted"] = false
         mutable.value = SearchState(query)
+        if (query.isNotBlank()) {
+            pending = viewModelScope.launch {
+                delay(500)
+                startSearch(state.value.query)
+            }
+        }
     }
 
     fun submit(text: String = state.value.query) {
         val query = text.trim()
         if (query.isEmpty()) return edit("")
-        if (state.value == SearchState(query, Results.Loading)) return
-        edit(query)
+        pending?.cancel()
+        val current = state.value
+        if (current.query.trim() == query &&
+            (current.results is Results.Loading || current.results is Results.Ready)) return
+        select(null)
+        startSearch(query)
+    }
+
+    private fun startSearch(text: String) {
+        request?.cancel()
+        val query = text.trim()
+        handle["query"] = text
         handle["submitted"] = true
-        mutable.value = SearchState(query, Results.Loading)
+        mutable.value = SearchState(text, Results.Loading)
         request = viewModelScope.launch {
             val result = try {
                 Results.Ready(lookup(query))
@@ -85,7 +110,7 @@ internal class SearchModel(
                 })
             }
             ensureActive()
-            mutable.value = SearchState(query, result)
+            mutable.value = state.value.copy(results = result)
         }
     }
 }

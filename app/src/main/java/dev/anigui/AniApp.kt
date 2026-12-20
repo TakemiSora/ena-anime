@@ -217,7 +217,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel = 
                             if (loading) CatalogLoading()
                         }
                         Text("Live search", Modifier.padding(top = 16.dp), fontWeight = Bold)
-                        Text("Submitted searches go to Miruro. Saved titles last for this session. Episode playback is not connected yet.")
+                        Text("Search text goes to Miruro after a half-second pause or when you submit. Saved titles last for this session. Episode playback is not connected yet.")
                     }
                 }, confirmButton = { TextButton({ settings = false }) { Text("Done") } })
         }
