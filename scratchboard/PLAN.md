@@ -8,14 +8,16 @@ The native debug APK builds in Fedora PRoot and launches on the paired Android p
 
 ## 1. Standalone feasibility checkpoint
 
-Prefer a native Kotlin client with no Termux installation. Keep each provider isolated behind Catalog. The app currently shows only its starter screen.
+Prefer a native Kotlin client with no Termux installation. Keep each provider isolated behind Catalog. The app currently shows an interactive sample catalog.
 
 - The standalone Kotlin backend follows [ani-cli 5.2.4](https://github.com/pystardust/ani-cli/blob/61606c9c73ef8bdee47fc35f47545d5e94914e48/ani-cli) for Miruro search and playback discovery. AniList remains a separate metadata prototype.
 - The device parsed 24 matches, identified Frieren by AniList ID 154587 and found all 28 episodes. Episode 1 yielded 12 sub and 8 dub candidates. With server-supplied playback headers, Media3 decoded video in both modes on two runs.
 - Offline tests cover malformed responses, retries, fractional episode labels, source filtering and language preservation. See BUILD.md for the live test.
 - This proves feasibility for one episode. Audible language, subtitle rendering, long playback and visible controls still need testing. No Termux or external player is required for this path.
 
-## 2. Design the first screens
+## 2. Preview installed and tested
+
+See [device checks](phase2/README.md). Live service status and recovery move to Phase 3. Saved titles and dynamic color are session-only.
 
 - **Search** opens with a prominent search field and recent titles. Use readable text and episode counts where available. Avoid depending on artwork the CLI may lack.
 - **Series** puts the primary play action above a sub/dub selector and episode list. Mark the last launched episode. Show playback progress only if the player reports it.

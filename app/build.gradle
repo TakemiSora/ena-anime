@@ -8,7 +8,7 @@ android {
     namespace 'dev.anigui'
     compileSdk 35
     defaultConfig {
-        testInstrumentationRunner "dev.anigui.CatalogProbe"
+        testInstrumentationRunner project.hasProperty("uiTests") ? "androidx.test.runner.AndroidJUnitRunner" : "dev.anigui.CatalogProbe"
         minSdk 26
         targetSdk 35
         versionCode 1
@@ -23,6 +23,9 @@ android {
 }
 
 dependencies {
+    implementation "androidx.compose.material:material-icons-core:1.7.8"
+    androidTestImplementation "androidx.compose.ui:ui-test-junit4:1.8.1"
+    androidTestImplementation "androidx.test.ext:junit:1.2.1"
     implementation "androidx.media3:media3-exoplayer:1.6.1"
     implementation "androidx.media3:media3-exoplayer-hls:1.6.1"
     testImplementation "junit:junit:4.13.2"

@@ -8,7 +8,7 @@ source android-env.sh
 apksigner verify --verbose app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The launcher displays the project name as a Compose smoke test. It does not invoke ani-cli yet.
+The launcher opens a Compose preview with sample titles. The live backend is tested separately.
 
 The ignored .android-dev directory contains Corretto 21, Gradle 8.11.1, Android platform 35, Build Tools 35.0.0 and the Gradle cache. Keep it in place. A fresh clone needs its own SDK and JDK. The wrapper pins the Gradle checksum. The build uses AGP 8.9.2 and Kotlin 2.1.21.
 
