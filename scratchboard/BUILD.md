@@ -24,3 +24,15 @@ adb -s "${ANDROID_SERIAL:?}" shell am start -W -n dev.anigui/.MainActivity
 ## Phase 1 checks
 
 Run `./gradlew :app:testDebugUnitTest` for offline fixtures. To include the live AniList request, run `ANI_LIVE_TEST=1 ./gradlew :app:testDebugUnitTest --rerun`. This sends a fixed Frieren search and an episode metadata request from the development host. The Phase 1 debug APK SHA-256 was `f4af1996d803de0ce7b4573ff4f03a66e7f061b74d2811e12fe201894813977f`.
+
+### Native HTTP check
+
+With the matching debug app installed, run the dedicated instrumentation probe. This sends one fixed Frieren query to Miruro using Android HTTPS. Only the test APK contains the probe. The current test runner is dedicated to this check.
+
+```bash
+./gradlew :app:assembleDebugAndroidTest
+adb -s "${ANDROID_SERIAL:?}" install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s "${ANDROID_SERIAL:?}" shell am instrument -w -e live true dev.anigui.test/dev.anigui.CatalogProbe
+```
+
+On 2026-12-20 Android returned HTTP 200 and 24 candidate records in 190,750 characters. The test checks field layout within the first 4 million characters. It does not validate every ID, resolve episodes or start playback. Test APK SHA-256 was `2a2bf71bef924054b5a4b6f2079a159af25598813ce2c1cb3a5c7de18d3bcc48`.

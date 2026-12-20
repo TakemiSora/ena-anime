@@ -10,9 +10,9 @@ The native debug APK builds in Fedora PRoot and launches on the paired Android p
 
 Prefer a native Kotlin client with no Termux installation. Keep each provider isolated behind Catalog. The app currently shows only its starter screen.
 
-- [ani-cli 5.2.4 source](https://github.com/pystardust/ani-cli/blob/61606c9c73ef8bdee47fc35f47545d5e94914e48/ani-cli) uses Miruro HTML for search and episode discovery. A Fedora search returned HTTP 403. Synthetic test probes cover the format only. No live ani-cli integration is verified.
+- [ani-cli 5.2.4 source](https://github.com/pystardust/ani-cli/blob/61606c9c73ef8bdee47fc35f47545d5e94914e48/ani-cli) uses Miruro HTML for search and episode discovery. A Fedora search returned HTTP 403. Synthetic test probes cover the format only. The native Android probe returned HTTP 200 and found 24 records matching the expected field layout. Full parsing and episode lookup remain unverified.
 - AniList is an alternative metadata prototype. The live JVM test searched for Frieren and retrieved episode titles for ID 154587. Episode listings can be incomplete. Provider links are not direct media streams.
-- Seven tests passed including one live lookup. The signed APK installed and cold-launched. Networking inside the Android app remains untested. No playback was attempted.
+- Seven tests passed including one live lookup. The signed APK installed and cold-launched. Android networking was verified separately through instrumentation. No playback was attempted.
 - Decide whether an independent metadata catalog fits the wrapper goal before proceeding. Keep playback feasibility open until a compatible source is tested. Avoid sending a search to multiple services automatically.
 
 ## 2. Design the first screens
