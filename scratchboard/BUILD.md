@@ -20,3 +20,7 @@ For an already authorized wireless target, set ANDROID_SERIAL to its current IP 
 adb -s "${ANDROID_SERIAL:?Set the authorized device first}" install -r app/build/outputs/apk/debug/app-debug.apk
 adb -s "${ANDROID_SERIAL:?}" shell am start -W -n dev.anigui/.MainActivity
 ```
+
+## Phase 1 checks
+
+Run `./gradlew :app:testDebugUnitTest` for offline fixtures. To include the live AniList request, run `ANI_LIVE_TEST=1 ./gradlew :app:testDebugUnitTest --rerun`. This sends a fixed Frieren search and an episode metadata request from the development host. The Phase 1 debug APK SHA-256 was `f4af1996d803de0ce7b4573ff4f03a66e7f061b74d2811e12fe201894813977f`.
