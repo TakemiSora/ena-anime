@@ -44,6 +44,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel) {
     val dynamic = preferences.dynamic
     val storageError by model.storageError.collectAsStateWithLifecycle()
     var expandedHistory by rememberSaveable { mutableStateOf(false) }
+    var history by rememberSaveable { mutableStateOf(false) }
     var clearHistory by rememberSaveable { mutableStateOf(false) }
     var savedTab by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
@@ -107,6 +108,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel) {
                                             }
                                             Text("ani-gui", Modifier.padding(start = 10.dp).weight(1f),
                                                 style = MaterialTheme.typography.headlineSmall, fontWeight = Bold)
+                                            TextButton({ focus.clearFocus(); history = true }) { Text("History") }
                                             IconButton(onClick = { settings = true }) { Icon(Icons.Default.Settings, "Settings") }
                                         }
                                         Spacer(Modifier.height(16.dp))
@@ -232,6 +234,36 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel) {
                 title = { Text("Storage unavailable") },
                 text = { Text("Your changes may not be saved. Check device storage and reopen ani-gui.") },
                 confirmButton = { TextButton({ model.storageError.value = false }) { Text("OK") } })
+            if (history && !clearHistory) AlertDialog(onDismissRequest = { history = false },
+                title = { Text("Search history") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        if (!preferences.record) Text("Saving is paused in Settings.")
+                        if (preferences.recent.isEmpty()) {
+                            Text("No saved searches yet.")
+                            if (preferences.record && !preferences.automatic) {
+                                Text("Press Search or open a result to save a search.")
+                            }
+                        }
+                        preferences.recent.forEach { term ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(term, Modifier.weight(1f).clickable {
+                                    history = false
+                                    savedTab = false
+                                    model.select(null)
+                                    search(term)
+                                }.heightIn(min = 48.dp).padding(vertical = 12.dp))
+                                IconButton({ model.update { it.copy(recent = it.recent - term) } }) {
+                                    Icon(Icons.Default.Close, "Delete $term")
+                                }
+                            }
+                        }
+                    }
+                },
+                dismissButton = {
+                    if (preferences.recent.isNotEmpty()) TextButton({ clearHistory = true }) { Text("Clear history") }
+                },
+                confirmButton = { TextButton({ history = false }) { Text("Done") } })
             if (clearHistory) AlertDialog(onDismissRequest = { clearHistory = false },
                 title = { Text("Clear all recent searches?") },
                 text = { Text("Your saved series will stay in Saved.") },
@@ -256,6 +288,13 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel) {
                             Text("Save searches", Modifier.weight(1f))
                             Switch(preferences.record, null)
                         }
+                        if (preferences.record) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .toggleable(preferences.automatic, role = Role.Switch) { value ->
+                                model.update { it.copy(automatic = value) }
+                            }, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Save automatic searches", Modifier.weight(1f))
+                            Switch(preferences.automatic, null)
+                        }
                         TextButton({ clearHistory = true }, enabled = preferences.recent.isNotEmpty()) {
                             Text("Clear search history")
                         }
@@ -272,8 +311,6 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel) {
                             Text(if (loading) "Stop preview" else "Preview loading animation")
                             if (loading) CatalogLoading()
                         }
-                        Text("Live search", Modifier.padding(top = 16.dp), fontWeight = Bold)
-                        Text("Search text goes to Miruro after a half-second pause or when you submit. Favorites and recent searches stay on this device.")
                     }
                 }, confirmButton = { TextButton({ settings = false }) { Text("Done") } })
         }

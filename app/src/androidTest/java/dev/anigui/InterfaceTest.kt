@@ -145,6 +145,23 @@ class InterfaceTest {
         ui.onNodeWithContentDescription("Loading").assertDoesNotExist()
     }
 
+    @Test fun historyWhileTyping() {
+        layout(390, 1f, true)
+        ui.onNodeWithText("History").performClick()
+        ui.onNodeWithText("No saved searches yet.").assertExists()
+        ui.onNodeWithText("Done").performClick()
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Save automatic searches").assertIsOff().performClick()
+        ui.onNodeWithText("Done").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("Frieren")
+        waitForLabel("Results (1)")
+        ui.onNodeWithText("History").performClick()
+        ui.onNodeWithContentDescription("Delete Frieren").performClick()
+        ui.onNodeWithText("No saved searches yet.").assertExists()
+        ui.onNodeWithText("Done").performClick()
+        ui.onNodeWithText("Results (1)").assertExists()
+    }
+
     @Test fun historyControls() {
         layout(390, 1f, true)
         ui.onNodeWithText("Frieren").performClick()
@@ -198,7 +215,9 @@ class InterfaceTest {
         layout(390, 1f, true)
         snapshot("dark")
         ui.onNodeWithContentDescription("Settings").performClick()
-        ui.onNodeWithText("Live search").assertExists()
+        ui.onNodeWithText("Save searches").assertExists()
+        ui.onNodeWithText("Live search").assertDoesNotExist()
+        ui.onNodeWithText("Search text goes to Miruro", substring = true).assertDoesNotExist()
         if (android.os.Build.VERSION.SDK_INT >= 31) {
             ui.onNodeWithText("Dynamic color").performClick().assertIsOn()
         }

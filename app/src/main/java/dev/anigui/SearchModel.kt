@@ -90,7 +90,7 @@ internal class SearchModel(
         if (query.isNotBlank()) {
             pending = viewModelScope.launch {
                 delay(500)
-                startSearch(state.value.query)
+                startSearch(state.value.query, automatic = true)
             }
         }
     }
@@ -107,7 +107,7 @@ internal class SearchModel(
         startSearch(query)
     }
 
-    private fun startSearch(text: String) {
+    private fun startSearch(text: String, automatic: Boolean = false) {
         request?.cancel()
         val query = text.trim()
         handle["query"] = text
@@ -129,6 +129,9 @@ internal class SearchModel(
                 })
             }
             ensureActive()
+            if (automatic && result is Results.Ready && preferences.value.automatic) {
+                update { if (it.automatic) it.rememberQuery(query) else it }
+            }
             mutable.value = state.value.copy(results = result)
         }
     }

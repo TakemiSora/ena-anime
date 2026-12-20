@@ -15,6 +15,7 @@ internal data class LibraryState(
     val shows: List<Show> = emptyList(),
     val recent: List<String> = emptyList(),
     val record: Boolean = true,
+    val automatic: Boolean = false,
     val dynamic: Boolean = false,
     val audio: AudioMode? = null
 ) {
@@ -32,6 +33,7 @@ internal data class LibraryState(
 
 private val favoritesKey = stringPreferencesKey("favorites")
 private val historyKey = stringPreferencesKey("history")
+private val automaticKey = booleanPreferencesKey("automaticHistory")
 private val recordKey = booleanPreferencesKey("record")
 private val dynamicKey = booleanPreferencesKey("dynamic")
 private val audioKey = stringPreferencesKey("audio")
@@ -47,6 +49,7 @@ private fun decode(prefs: Preferences): LibraryState {
                 row.optInt("count").takeIf { it > 0 })
         },
         recent = List(history.length()) { history.getString(it) },
+        automatic = prefs[automaticKey] ?: false,
         record = prefs[recordKey] ?: true,
         dynamic = prefs[dynamicKey] ?: false,
         audio = AudioMode.entries.find { it.name == prefs[audioKey] }
@@ -73,6 +76,7 @@ internal class Library(file: File? = null) {
                 prefs[favoritesKey] = rows.toString()
             }
             if (before.recent != after.recent) prefs[historyKey] = JSONArray(after.recent).toString()
+            prefs[automaticKey] = after.automatic
             prefs[recordKey] = after.record
             prefs[dynamicKey] = after.dynamic
             if (after.audio == null) prefs.remove(audioKey) else prefs[audioKey] = after.audio.name
