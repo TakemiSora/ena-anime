@@ -6,11 +6,14 @@ Build a Kotlin app using Jetpack Compose and Material 3 Expressive. The first mi
 
 The native debug APK builds in Fedora PRoot and launches on the paired Android phone. See [BUILD.md](BUILD.md). Commit each tested checkpoint locally. Do not push.
 
-## 1. Standalone feasibility checkpoint
+## 1A. Standalone feasibility checkpoint
 
 Prefer a native Kotlin client with no Termux installation. Keep each provider isolated behind Catalog. The app currently shows an interactive sample catalog.
 
 - The standalone Kotlin backend follows [ani-cli 5.2.4](https://github.com/pystardust/ani-cli/blob/61606c9c73ef8bdee47fc35f47545d5e94914e48/ani-cli) for Miruro search and playback discovery. AniList remains a separate metadata prototype.
+
+## 1B. Native playback proof
+
 - The device parsed 24 matches, identified Frieren by AniList ID 154587 and found all 28 episodes. Episode 1 yielded 12 sub and 8 dub candidates. With server-supplied playback headers, Media3 decoded video in both modes on two runs.
 - Offline tests cover malformed responses, retries, fractional episode labels, source filtering and language preservation. See BUILD.md for the live test.
 - This proves feasibility for one episode. Audible language, subtitle rendering, long playback and visible controls still need testing. No Termux or external player is required for this path.
@@ -24,6 +27,10 @@ See [device checks](phase2/README.md). Live service status and recovery move to 
 - **Setup** reports catalog and playback availability separately. Show a fix and retry action for each failed check.
 - Use [Material 3 Expressive](https://developer.android.com/reference/kotlin/androidx/compose/material3/package-summary) typography, grouped shapes and spring motion for selection changes. Support dynamic color, a fallback palette, light and dark themes and reduced motion.
 - Review screenshots with long titles, large fonts, narrow phones and tablets. Check TalkBack labels, contrast and 48 dp touch targets.
+
+## 2B. Motion and interaction polish complete
+
+Compact layouts use shared artwork, slide and fade navigation, and seekable predictive back. Wide layouts keep both panes visible. Search focus, filtered rows, save presses, language and episode choices use Material motion. Settings contains a loading preview for the future network state. See [motion QA](phase2/README.md).
 
 ## 3. Connect search and episodes
 
@@ -40,7 +47,7 @@ Test one selected episode, language availability and player compatibility. Verif
 
 On the phone, test denied permissions, offline mode, missing player, rotation and return from playback. Verify a second episode can launch without repeating the search.
 
-Deliver a debug APK with setup instructions, tested versions and known limitations. Defer downloads and embedded playback until the basic flow works reliably.
+Deliver a debug APK with setup instructions, tested versions and known limitations. Downloads are outside the initial release.
 
 ## Optional agent skills
 

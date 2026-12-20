@@ -16,3 +16,9 @@ adb -s "${ANDROID_SERIAL:?}" shell am instrument -w -e class dev.anigui.Interfac
 ```
 
 Debug APK SHA-256 `564763d2d514bba902238a4ffd8bd483195262fe2a96f01df769ebeef1f661b5`
+
+## Phase 2B
+
+The six connected tests passed with the motion update. Two new checks exercise the loading preview and AndroidX back events, including cancellation with Dub selected and a second gesture that returns to Discover. [Mid-gesture artwork](gesture.png) shows the transition at 55% gesture progress. When window capture timed out, tests used app-only view drawing. The tests simulate gesture dispatch and do not measure physical gesture smoothness. System animation scaling was left unchanged. Verify disabled animations and physical gestures in final QA.
+
+Debug APK SHA-256 `a4120bf4d53c7cff912b9dfabbc406c3fe0d20a1e6ed2fb333ff7be89fc35914`

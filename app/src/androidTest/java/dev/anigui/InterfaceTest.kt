@@ -2,6 +2,7 @@ package dev.anigui
 
 import android.graphics.Bitmap
 import androidx.activity.compose.setContent
+import androidx.activity.BackEventCompat
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
@@ -16,12 +17,49 @@ class InterfaceTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
     private fun snapshot(name: String) {
-        val image = ui.onRoot().captureToImage().asAndroidBitmap()
+        val image = try {
+            ui.onRoot().captureToImage().asAndroidBitmap()
+        } catch (_: ComposeTimeoutException) {
+            ui.runOnIdle {
+                val view = ui.activity.window.decorView
+                Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also {
+                    view.draw(android.graphics.Canvas(it))
+                }
+            }
+        }
         val w = 480
         val scaled = Bitmap.createScaledBitmap(image, w, image.height * w / image.width, true)
         File(ui.activity.cacheDir, "$name.png").outputStream().use {
             scaled.compress(Bitmap.CompressFormat.PNG, 100, it)
         }
+    }
+
+    @Test fun predictiveBackCancelAndCommit() {
+        ui.onNodeWithText("Mushishi").performClick()
+        ui.onNodeWithText("Dub").performClick()
+        val dispatcher = ui.activity.onBackPressedDispatcher
+        fun progress(value: Float) = BackEventCompat(10f, 300f, value, BackEventCompat.EDGE_LEFT)
+        fun start() {
+            ui.runOnIdle { dispatcher.dispatchOnBackStarted(progress(0f)) }
+            ui.runOnIdle { dispatcher.dispatchOnBackProgressed(progress(.55f)) }
+            ui.mainClock.advanceTimeBy(80)
+        }
+        start()
+        snapshot("gesture")
+        ui.runOnIdle { dispatcher.dispatchOnBackCancelled() }
+        ui.onNodeWithText("Dub").assertIsSelected()
+        start()
+        ui.runOnIdle { dispatcher.onBackPressed() }
+        ui.onNodeWithText("Explore").assertIsDisplayed()
+        ui.onNodeWithText("Dub").assertDoesNotExist()
+    }
+
+    @Test fun loadingPreview() {
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Preview loading animation").performClick()
+        ui.onNodeWithContentDescription("Loading").assertExists()
+        ui.onNodeWithText("Stop preview").performClick()
+        ui.onNodeWithContentDescription("Loading").assertDoesNotExist()
     }
 
     @Test fun browseAndSave() {
