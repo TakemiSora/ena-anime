@@ -172,7 +172,10 @@ private fun Stream(
             override fun onVideoSizeChanged(size: VideoSize) {
                 if (size.height > 0 && size.width > 0) ratio = size.width * size.pixelWidthHeightRatio / size.height
             }
-            override fun onTracksChanged(current: Tracks) { tracks = current }
+            override fun onTracksChanged(current: Tracks) {
+                tracks = current
+                engine.preferFullEnglish(current)
+            }
             override fun onCues(group: CueGroup) {
                 captionsVisible = group.cues.any { !it.text.isNullOrBlank() }
                 subtitles.setCues(group.cues)

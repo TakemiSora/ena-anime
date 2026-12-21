@@ -37,6 +37,30 @@ private fun Tracks.choices(type: Int): List<Choice> {
         .sortedByDescending { it.group.getTrackFormat(it.index).height } else options
 }
 
+private val forcedLabel = Regex("""\bforced\b|\bsigns?\s*(?:&|and|/)\s*songs?\b""", RegexOption.IGNORE_CASE)
+private val englishLabel = Regex("""\b(?:english|eng|en)\b""", RegexOption.IGNORE_CASE)
+
+internal fun Player.preferFullEnglish(tracks: Tracks) {
+    val params = trackSelectionParameters
+    if (C.TRACK_TYPE_TEXT in params.disabledTrackTypes ||
+        params.overrides.values.any { it.type == C.TRACK_TYPE_TEXT }) return
+
+    val full = tracks.choices(C.TRACK_TYPE_TEXT).firstOrNull { choice ->
+        val format = choice.group.getTrackFormat(choice.index)
+        val lang = format.language?.substringBefore('-')?.lowercase(Locale.ROOT)
+        val english = when (lang) {
+            "en", "eng" -> true
+            null, "", "und" -> englishLabel.containsMatchIn(choice.label)
+            else -> false
+        }
+        english && (format.selectionFlags and C.SELECTION_FLAG_FORCED) == 0 &&
+            !forcedLabel.containsMatchIn(choice.label)
+    } ?: return
+    trackSelectionParameters = params.buildUpon()
+        .setOverrideForType(TrackSelectionOverride(full.group.mediaTrackGroup, full.index))
+        .build()
+}
+
 @Composable
 private fun Pick(name: String, selected: Boolean, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
