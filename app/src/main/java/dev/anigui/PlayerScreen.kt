@@ -41,7 +41,7 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun PlayerScreen(
-    selection: Selection, mode: AudioMode, episodes: Episodes, muted: Boolean,
+    selection: Selection, mode: AudioMode, episodes: Episodes, muted: Boolean, episode: EpisodeState,
     resume: Long, save: (Long) -> Unit, next: String?, close: () -> Unit
 ) {
     var fullscreen by rememberSaveable { mutableStateOf(false) }
@@ -59,13 +59,18 @@ internal fun PlayerScreen(
             onDispose { if (fullscreen) controller.show(bars) }
         }
         var volume by rememberSaveable { mutableFloatStateOf(if (muted) 0f else 1f) }
-        var sources by remember(mode) { mutableStateOf(emptyList<Source>()) }
-        var attempt by remember(mode) { mutableIntStateOf(0) }
+        var sources by remember(selection, mode) { mutableStateOf(emptyList<Source>()) }
+        var attempt by remember(selection, mode) { mutableIntStateOf(0) }
         var retry by remember { mutableIntStateOf(0) }
-        var error by remember(mode) { mutableStateOf<String?>(null) }
-        var position by rememberSaveable { mutableLongStateOf(resume) }
-        var play by rememberSaveable { mutableStateOf(true) }
-        LaunchedEffect(retry, mode) {
+        var error by remember(selection, mode) { mutableStateOf<String?>(null) }
+        var position by rememberSaveable(selection) { mutableLongStateOf(resume) }
+        var play by rememberSaveable(selection) { mutableStateOf(true) }
+        LaunchedEffect(selection, retry, mode, episode.loading) {
+            if (episode.loading) return@LaunchedEffect
+            if (episode.selectedMode == null) {
+                error = episode.error ?: "No ${mode.label} stream is available for this episode."
+                return@LaunchedEffect
+            }
             try {
                 sources = episodes.resolve(selection, mode)
                 if (sources.isEmpty()) error = "No ${mode.label} stream is available for this episode."
@@ -85,12 +90,13 @@ internal fun PlayerScreen(
                     error != null -> Column(Modifier.fillMaxSize().padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Text(error.orEmpty())
-                        Button({
+                        if (episode.selectedMode != null || episode.error != null) Button({
                             error = null
                             sources = emptyList()
                             attempt = 0
-                            retry++
+                            if (episode.selectedMode == null) episodes.retry() else retry++
                         }) { Text("Retry playback") }
+                        if (episode.selectedMode == null) TextButton(close) { Text("Choose another episode or language") }
                     }
                     source == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = Color.White)

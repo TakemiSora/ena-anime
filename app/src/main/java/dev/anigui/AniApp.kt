@@ -79,18 +79,14 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
             val episode by model.episodes.state.collectAsStateWithLifecycle()
             val current = episode
             val number = current?.number
-            val mode = current?.selectedMode
+            val mode = current?.preferred
             if (current == null || current.show.key != playerShowKey || current.show.key != chosen?.key) {
                 LaunchedEffect(Unit) { playerShowKey = null }
-            } else if (current.loading) {
-                AlertDialog(onDismissRequest = { playerShowKey = null },
-                    title = { Text("Loading episode $number…") },
-                    confirmButton = { TextButton({ playerShowKey = null }) { Text("Cancel") } })
             } else if (number == null || mode == null) {
                 LaunchedEffect(Unit) { playerShowKey = null }
-            } else key(current.show.key, number) {
+            } else {
                 val selection = Selection(current.show, number)
-                PlayerScreen(selection, mode, model.episodes, muted,
+                PlayerScreen(selection, mode, model.episodes, muted, current,
                     preferences.positions["${current.show.key}/$number"] ?: 0L,
                     { ms -> model.update { it.checkpoint(selection, ms) } },
                     current.nextNumber, { playerShowKey = null })
@@ -434,26 +430,77 @@ private fun Details(show: Show, episodes: Episodes, positions: Map<String, Long>
             if (pin) stickyHeader { EpisodeOptions(state, episodes, resume, openPlayer) }
             else item { EpisodeOptions(state, episodes, resume, openPlayer) }
         }
-        itemsIndexed(numbers, key = { _, number -> number }) { i, number ->
-            val active = number == state?.number
-            val round by animateDpAsState(if (active) 28.dp else 5.dp,
-                MaterialTheme.motionScheme.fastSpatialSpec(), label = "Episode corners")
-            val fill by animateColorAsState(if (active) MaterialTheme.colorScheme.secondaryContainer
-                else MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.motionScheme.fastEffectsSpec(),
-                label = "Episode selection")
-            Surface(selected = active, onClick = { episodes.choose(number) }, shape = groupShape(i, numbers.size, round.coerceAtLeast(0.dp)),
-                color = fill) {
-                Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Episode $number", Modifier.weight(1f), fontWeight = if (active) Bold else null)
-                    positions["${show.key}/$number"]?.let { ms ->
-                        Text(clockTime(ms), Modifier.padding(end = 10.dp).semantics {
-                            contentDescription = "Resume at ${clockTime(ms)}"
-                        }, style = MaterialTheme.typography.labelLarge)
+        if (state != null && numbers.isNotEmpty()) item {
+            EpisodeCalendar(state, positions, episodes::choose)
+        }
+    }
+}
+
+private const val PAGE_SIZE = 24
+
+@Composable
+private fun EpisodeCalendar(state: EpisodeState, positions: Map<String, Long>, choose: (String) -> Unit) {
+    val pages = remember(state.numbers) { state.numbers.chunked(PAGE_SIZE) }
+    val selectedPage = state.numbers.indexOf(state.number).coerceAtLeast(0) / PAGE_SIZE
+    var page by rememberSaveable(state.show.key, selectedPage) { mutableIntStateOf(selectedPage) }
+    var picker by remember { mutableStateOf(false) }
+    fun range(index: Int) = pages[index].let { if (it.size == 1) it.first() else "${it.first()}–${it.last()}" }
+    if (picker) AlertDialog(onDismissRequest = { picker = false },
+        title = { Text("Jump to episodes") },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 360.dp), state = rememberLazyListState(page)) {
+                items(pages.size) { i ->
+                    Surface(selected = page == i, onClick = { page = i; picker = false },
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (i == page) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent) {
+                        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(range(i), Modifier.weight(1f))
+                            if (i == page) Icon(Icons.Default.Check, null)
+                        }
                     }
-                    if (active) Icon(Icons.Default.Check, null)
                 }
             }
-            Spacer(Modifier.height(3.dp))
+        }, confirmButton = { TextButton({ picker = false }) { Text("Cancel") } })
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (pages.size > 1) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ page-- }, enabled = page > 0) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous page")
+            }
+            FilledTonalButton({ picker = true }, Modifier.weight(1f).heightIn(min = 48.dp)) {
+                Text(range(page))
+                Icon(Icons.Default.ArrowDropDown, "Jump to page")
+            }
+            IconButton({ page++ }, enabled = page < pages.lastIndex) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next page")
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val columns = ((maxWidth.value + 6) / (54 * LocalDensity.current.fontScale.coerceAtLeast(1f)))
+                .toInt().coerceIn(2, 6)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                pages[page].chunked(columns).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        row.forEach { number ->
+                            val active = state.number == number
+                            val saved = positions["${state.show.key}/$number"]
+                            Surface(selected = active, onClick = { choose(number) },
+                                modifier = Modifier.weight(1f).heightIn(min = 52.dp).semantics {
+                                    contentDescription = "Episode $number"
+                                    if (saved != null) stateDescription = "Resume at ${clockTime(saved)}"
+                                },
+                                shape = RoundedCornerShape(if (active) 26.dp else 14.dp),
+                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(number, style = MaterialTheme.typography.labelLarge, fontWeight = Bold)
+                                    if (saved != null) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp)
+                                        .size(6.dp).background(LocalContentColor.current, CircleShape))
+                                }
+                            }
+                        }
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
         }
     }
 }

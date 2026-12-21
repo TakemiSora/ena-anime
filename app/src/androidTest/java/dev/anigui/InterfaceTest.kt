@@ -201,20 +201,37 @@ class InterfaceTest {
         ui.onNodeWithText("Sub").performClick().assertIsSelected()
         ui.onNodeWithText("Dub").performClick().assertIsSelected()
         snapshot("episodes")
-        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(3)
-        ui.onNodeWithText("Episode 2").performClick().assertIsSelected()
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
+        ui.onNodeWithContentDescription("Episode 2").performClick().assertIsSelected()
         waitForLabel("Dub")
         ui.onNodeWithText("Episode 2 audio").assertExists()
         ui.onNodeWithText("Dub").assertIsSelected()
         snapshot("selected")
-        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(29)
-        ui.onNodeWithText("Episode 28").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Next page").performClick()
+        ui.onNodeWithContentDescription("Episode 28").assertIsDisplayed()
     }
 
     private fun waitForLabel(label: String) {
         ui.waitUntil(35000) {
             ui.onAllNodes(hasText(label)).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    @Test fun jumpAcrossLongSeries() {
+        val model = fake { (1..1000).joinToString { "{number:$it}" } + fixture.substringAfter("{number:1.5}") }
+        ui.runOnUiThread { ui.activity.setContent { AniApp(model = model) } }
+        searchFor("Frieren")
+        ui.onNodeWithText(title).performClick()
+        waitForLabel("Play episode 1")
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
+        ui.onNodeWithContentDescription("Jump to page").performClick()
+        ui.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog())).performScrollToIndex(41)
+        ui.onNodeWithText("985–1000").performClick()
+        ui.onNodeWithContentDescription("Episode 1000").performScrollTo().performClick()
+        waitForLabel("Play episode 1000")
+        ui.onNodeWithContentDescription("Next page").assertIsNotEnabled()
+        ui.onNodeWithContentDescription("Previous page").performClick()
+        ui.onNodeWithContentDescription("Episode 961").assertExists()
     }
 
     @Test fun retryFractionalEpisode() {
@@ -230,12 +247,12 @@ class InterfaceTest {
         searchFor("Frieren")
         ui.onNodeWithText(title).performClick()
         waitForLabel("Dub")
-        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(3)
-        ui.onNodeWithText("Episode 1.5").performClick()
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
+        ui.onNodeWithContentDescription("Episode 1.5").performClick()
         waitForLabel("Retry")
         ui.onNodeWithText("Retry").performClick()
         waitForLabel("Sub")
-        ui.onNodeWithText("Episode 1.5").assertIsSelected()
+        ui.onNodeWithContentDescription("Episode 1.5").assertIsSelected()
         ui.onNodeWithText("Dub").assertDoesNotExist()
         ui.onNodeWithText("Sub").assertIsNotSelected().performClick().assertIsSelected()
     }
