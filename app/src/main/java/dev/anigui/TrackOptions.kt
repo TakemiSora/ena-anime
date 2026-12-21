@@ -1,6 +1,7 @@
 package dev.anigui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -49,57 +50,68 @@ private fun Pick(name: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 internal fun TrackOptions(
-    player: Player, tracks: Tracks, mode: AudioMode, modes: Set<AudioMode>,
+    section: String, player: Player, tracks: Tracks, mode: AudioMode, modes: Set<AudioMode>,
     changeMode: (AudioMode) -> Unit, dismiss: () -> Unit, setVolume: (Float) -> Unit
 ) {
     var parameters by remember(player) { mutableStateOf(player.trackSelectionParameters) }
     var volume by remember(player) { mutableFloatStateOf(player.volume) }
-    AlertDialog(onDismissRequest = dismiss, title = { Text("Playback settings") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text("Audio", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AudioMode.entries.filter { it in modes }.forEach { option ->
-                    FilterChip(mode == option, {
-                        if (mode != option) {
-                            dismiss()
-                            changeMode(option)
+    Box(Modifier.fillMaxSize().clickable(onClick = dismiss))
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+        Surface(Modifier.widthIn(max = 300.dp).fillMaxHeight(), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Column(Modifier.safeDrawingPadding().padding(horizontal = 18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(section, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    TextButton(dismiss) { Text("Done") }
+                }
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (section == "Volume") {
+                    Text("Player volume · ${(volume * 100).toInt()}%")
+                    Slider(volume, { volume = it; player.volume = it; setVolume(it) })
+                    }
+                    for ((type, heading) in listOf(C.TRACK_TYPE_VIDEO to "Quality",
+                        C.TRACK_TYPE_AUDIO to "Audio track", C.TRACK_TYPE_TEXT to "Subtitles")) {
+                        if (heading != section) continue
+                        val options = remember(tracks, type) { tracks.choices(type) }
+                        if (type == C.TRACK_TYPE_AUDIO) {
+                            for (alternate in modes - mode) {
+                                Pick(if (alternate == AudioMode.SUB) "Original audio" else "Dubbed audio", false) {
+                                    dismiss()
+                                    changeMode(alternate)
+                                }
+                            }
+                            if (options.isEmpty()) {
+                                Pick("Current audio", true) {}
+                                continue
+                            }
                         }
-                    }, label = { Text(option.label) })
-                }
-            }
-            Text("Player volume · ${(volume * 100).toInt()}%")
-            Slider(volume, { volume = it; player.volume = it; setVolume(it) })
-            for ((type, heading) in listOf(C.TRACK_TYPE_VIDEO to "Quality",
-                C.TRACK_TYPE_AUDIO to "Audio track", C.TRACK_TYPE_TEXT to "Subtitles")) {
-                val options = remember(tracks, type) { tracks.choices(type) }
-                if (type == C.TRACK_TYPE_AUDIO && options.size < 2) continue
-                Text(heading, style = MaterialTheme.typography.titleMedium)
-                if (options.isEmpty()) {
-                    Text(if (type == C.TRACK_TYPE_TEXT) "No selectable subtitles on this stream."
-                        else "Quality is controlled by the source.", Modifier.padding(vertical = 10.dp))
-                    continue
-                }
-                val disabled = type in parameters.disabledTrackTypes
-                val override = parameters.overrides.values.firstOrNull { it.type == type }
-                fun choose(choice: Choice?, off: Boolean = false) {
-                    val builder = player.trackSelectionParameters.buildUpon()
-                        .clearOverridesOfType(type).setTrackTypeDisabled(type, off)
-                    if (choice != null) builder.setOverrideForType(
-                        TrackSelectionOverride(choice.group.mediaTrackGroup, choice.index))
-                    parameters = builder.build()
-                    player.trackSelectionParameters = parameters
-                }
-                Column(Modifier.selectableGroup()) {
-                    if (type == C.TRACK_TYPE_TEXT) Pick("Off", disabled) { choose(null, true) }
-                    else Pick(if (type == C.TRACK_TYPE_VIDEO) "Auto" else "Default", override == null) { choose(null) }
-                    options.forEach { choice ->
-                        val selected = !disabled && if (override != null)
-                            override.mediaTrackGroup == choice.group.mediaTrackGroup && choice.index in override.trackIndices
-                        else type == C.TRACK_TYPE_TEXT && choice.group.isTrackSelected(choice.index)
-                        Pick(choice.label, selected) { choose(choice) }
+                        if (options.isEmpty()) {
+                            Text(if (type == C.TRACK_TYPE_TEXT) "No selectable subtitles on this stream."
+                                else "Quality is controlled by the source.", Modifier.padding(vertical = 10.dp))
+                            continue
+                        }
+                        val disabled = type in parameters.disabledTrackTypes
+                        val override = parameters.overrides.values.firstOrNull { it.type == type }
+                        fun choose(choice: Choice?, off: Boolean = false) {
+                            val builder = player.trackSelectionParameters.buildUpon()
+                                .clearOverridesOfType(type).setTrackTypeDisabled(type, off)
+                            if (choice != null) builder.setOverrideForType(
+                                TrackSelectionOverride(choice.group.mediaTrackGroup, choice.index))
+                            parameters = builder.build()
+                            player.trackSelectionParameters = parameters
+                        }
+                        Column(Modifier.selectableGroup()) {
+                            if (type == C.TRACK_TYPE_TEXT) Pick("Off", disabled) { choose(null, true) }
+                            else Pick(if (type == C.TRACK_TYPE_VIDEO) "Auto" else "Default", override == null) { choose(null) }
+                            options.forEach { choice ->
+                                val selected = !disabled && if (override != null)
+                                    override.mediaTrackGroup == choice.group.mediaTrackGroup && choice.index in override.trackIndices
+                                else type == C.TRACK_TYPE_TEXT && choice.group.isTrackSelected(choice.index)
+                                Pick(choice.label, selected) { choose(choice) }
+                            }
+                        }
                     }
                 }
             }
         }
-    }, confirmButton = { TextButton(dismiss) { Text("Done") } })
+    }
 }

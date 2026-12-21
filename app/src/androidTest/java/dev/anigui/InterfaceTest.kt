@@ -104,19 +104,21 @@ class InterfaceTest {
         waitForLabel("Sub")
         ui.onNodeWithText("Dub").performClick()
         ui.onNodeWithText("Play episode 1").performScrollTo().performClick()
-        waitForLabel("Ep. 1  ·  Dub")
-        ui.waitUntil(60000) {
-            ui.onAllNodesWithTag("video-frame").fetchSemanticsNodes().isNotEmpty() &&
-                ui.onAllNodes(hasTestTag("elapsed") and !hasText("0:00")).fetchSemanticsNodes().isNotEmpty()
+        fun reveal() {
+            if (ui.onAllNodesWithTag("player-controls").fetchSemanticsNodes().isEmpty())
+                ui.onNodeWithTag("video-frame").performTouchInput { click() }
         }
-        ui.onNodeWithTag("video-frame").assertIsDisplayed()
+        waitForLabel("Episode 1 · Dub")
+        ui.waitUntil(60000) { ui.onAllNodesWithTag("video-frame").fetchSemanticsNodes().isNotEmpty() }
+        reveal()
         ui.onNodeWithText("Pause").performClick()
-        ui.onNodeWithText("Play").assertIsDisplayed()
-        ui.onNodeWithContentDescription("Fullscreen").performClick()
-        ui.onNodeWithContentDescription("Exit fullscreen").performClick()
-        ui.onNodeWithContentDescription("Playback settings").performClick()
-        ui.onNodeWithText("Quality").assertExists()
+        val play = ui.onNodeWithText("Play").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val center = ui.onNodeWithTag("player-controls").fetchSemanticsNode().boundsInRoot.center
+        check((play.center - center).getDistance() < 2f)
+        ui.onNodeWithContentDescription("Volume").performClick()
         ui.onNodeWithText("Player volume · 0%").assertExists()
+        ui.onNodeWithText("Done").performClick()
+        ui.onNodeWithContentDescription("Quality").performClick()
         ui.onNodeWithText("Auto").performScrollTo().assertIsSelected()
         val quality = hasText("p", substring = true) and isSelectable() and
             SemanticsMatcher("resolution") {
@@ -125,6 +127,8 @@ class InterfaceTest {
             }
         ui.onAllNodes(quality)[0].performScrollTo().performClick().assertIsSelected()
         ui.onNodeWithText("Auto").performScrollTo().performClick()
+        ui.onNodeWithText("Done").performClick()
+        ui.onNodeWithContentDescription("Subtitles").performClick()
         ui.onNodeWithText("Off").performScrollTo().assertIsSelected()
         ui.onNodeWithText("Done").performClick()
         ui.onNodeWithText("+10 s").performClick()
@@ -134,9 +138,9 @@ class InterfaceTest {
         ui.onNodeWithText("−10 s").performClick()
         ui.onNodeWithText("Play").performClick()
         waitForLabel("Pause")
-        ui.onNodeWithContentDescription("Playback settings").performClick()
-        ui.onNode(hasText("Sub") and hasAnyAncestor(isDialog())).performClick()
-        waitForLabel("Ep. 1  ·  Sub")
+        ui.onNodeWithContentDescription("Audio track").performClick()
+        ui.onNodeWithText("Original audio").performClick()
+        waitForLabel("Episode 1 · Sub")
         ui.waitUntil(60000) { ui.onAllNodesWithTag("video-frame").fetchSemanticsNodes().isNotEmpty() }
         val playingActivity = ui.activity
         fun rotate(request: Int, orientation: Int) {
@@ -145,7 +149,8 @@ class InterfaceTest {
                 playingActivity.resources.configuration.orientation == orientation &&
                     ui.onAllNodesWithTag("video-frame").fetchSemanticsNodes().size == 1
             }
-            ui.onNodeWithText("Ep. 1  ·  Sub").assertIsDisplayed()
+            reveal()
+            ui.onNodeWithText("Episode 1 · Sub").assertIsDisplayed()
             ui.onNodeWithTag("video-frame").assertIsDisplayed()
             val elapsed = ui.onNodeWithTag("elapsed").fetchSemanticsNode()
                 .config[androidx.compose.ui.semantics.SemanticsProperties.Text].single().text
@@ -156,7 +161,8 @@ class InterfaceTest {
         }
         rotate(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
         rotate(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
-        ui.onNodeWithContentDescription("Playback settings").performClick()
+        reveal()
+        ui.onNodeWithContentDescription("Subtitles").performClick()
         val englishTrack = ui.onAllNodes(hasText("English", substring = true) and isSelectable())
         if (englishTrack.fetchSemanticsNodes().isNotEmpty()) englishTrack[0].performScrollTo().performClick()
         ui.onNodeWithText("Off").performScrollTo().assertIsNotSelected()
@@ -164,6 +170,7 @@ class InterfaceTest {
         ui.waitUntil(60000) {
             ui.onAllNodesWithContentDescription("Caption visible").fetchSemanticsNodes().isNotEmpty()
         }
+        reveal()
         ui.onNodeWithContentDescription("Back to episodes").performClick()
         ui.onNodeWithText("Sub").assertIsSelected()
         val resume = hasText("Resume episode 1 ·", substring = true)
@@ -176,8 +183,9 @@ class InterfaceTest {
         }
         check(saved >= 1000)
         ui.onNodeWithContentDescription("Next episode 2").performClick()
-        waitForLabel("Ep. 2  ·  Sub")
+        waitForLabel("Episode 2 · Sub")
         ui.waitUntil(60000) { ui.onAllNodesWithTag("video-frame").fetchSemanticsNodes().isNotEmpty() }
+        reveal()
         ui.onNodeWithContentDescription("Back to episodes").performClick()
         ui.onNodeWithText("Episode 2 audio").assertExists()
     }
