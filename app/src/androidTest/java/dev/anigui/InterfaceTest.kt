@@ -132,7 +132,20 @@ class InterfaceTest {
         }
         ui.onNodeWithContentDescription("Back to episodes").performClick()
         ui.onNodeWithText("Sub").assertIsSelected()
-        ui.onNodeWithText("Play episode 1").assertIsEnabled()
+        val resume = hasText("Resume episode 1 ·", substring = true)
+        ui.waitUntil(5000) { ui.onAllNodes(resume).fetchSemanticsNodes().isNotEmpty() }
+        val saved = model.preferences.value.positions.values.single()
+        ui.onNode(resume).performScrollTo().performClick()
+        ui.waitUntil(60000) {
+            ui.onAllNodesWithTag("video-frame").fetchSemanticsNodes().isNotEmpty() &&
+                ui.onAllNodes(hasTestTag("elapsed") and !hasText("0:00")).fetchSemanticsNodes().isNotEmpty()
+        }
+        check(saved >= 1000)
+        ui.onNodeWithContentDescription("Next episode 2").performClick()
+        waitForLabel("Ep. 2  ·  Sub")
+        ui.waitUntil(60000) { ui.onAllNodesWithTag("video-frame").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithContentDescription("Back to episodes").performClick()
+        ui.onNodeWithText("Episode 2 audio").assertExists()
     }
 
     @Test fun liveSearch() {

@@ -48,7 +48,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
     var clearHistory by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(Tab.DISCOVER) }
     var settings by rememberSaveable { mutableStateOf(false) }
-    var playerShowKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var playerShowKey by remember { mutableStateOf<String?>(null) }
     val state by model.state.collectAsStateWithLifecycle()
     val query = state.query
     val chosen by model.selected.collectAsStateWithLifecycle()
@@ -70,11 +70,31 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
         scope.launch { list.scrollToItem(0) }
     }
     AniTheme(dynamic, dark) {
+        // Keep one player outside the animated compact and wide destinations.
+        if (playerShowKey != null) {
+            val episode by model.episodes.state.collectAsStateWithLifecycle()
+            val current = episode
+            val number = current?.number
+            val mode = current?.selectedMode
+            if (current == null || current.show.key != playerShowKey || current.show.key != chosen?.key) {
+                LaunchedEffect(Unit) { playerShowKey = null }
+            } else if (current.loading) {
+                AlertDialog(onDismissRequest = { playerShowKey = null },
+                    title = { Text("Loading episode $number…") },
+                    confirmButton = { TextButton({ playerShowKey = null }) { Text("Cancel") } })
+            } else if (number == null || mode == null) {
+                LaunchedEffect(Unit) { playerShowKey = null }
+            } else key(current.show.key, number) {
+                val selection = Selection(current.show, number)
+                PlayerScreen(selection, mode, model.episodes, muted,
+                    preferences.positions["${current.show.key}/$number"] ?: 0L,
+                    { ms -> model.update { it.checkpoint(selection, ms) } },
+                    current.nextNumber, { playerShowKey = null })
+            }
+        }
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).safeDrawingPadding()) {
             val wide = maxWidth >= 840.dp && LocalDensity.current.fontScale < 1.6f
-            // Keep the current details destination while the player is open. Crossing
-            // the wide-layout breakpoint would otherwise replace its player composition.
-            val destination = if (wide && playerShowKey == null) null else chosen
+            val destination = if (wide) null else chosen
             val navigation = remember { SeekableTransitionState(destination) }
             val transition = rememberTransition(navigation, label = "Series navigation")
             LaunchedEffect(destination) { navigation.animateTo(destination) }
@@ -220,7 +240,8 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                                     Modifier.animateItem(fadeInSpec = effects, placementSpec = spatial, fadeOutSpec = effects),
                                                     remove = if (tab != Tab.HISTORY) null else ({
                                                         model.update { library ->
-                                                            library.copy(recent = library.recent.filterNot { it.key == show.key })
+                                                            library.copy(recent = library.recent.filterNot { it.key == show.key },
+                                                                positions = library.positions.filterKeys { !it.startsWith("${show.key}/") })
                                                         }
                                                     })) {
                                                     focus.clearFocus()
@@ -245,8 +266,8 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                         if (show != null) {
                             Box(Modifier.weight(1f)) {
                                 key(show.key) {
-                                    Details(show, model.episodes, muted, art(show.key), saved.any { it.key == show.key },
-                                        playerShowKey == show.key, { playerShowKey = null }, { playerShowKey = show.key },
+                                    Details(show, model.episodes, preferences.positions, art(show.key), saved.any { it.key == show.key },
+                                        { playerShowKey = show.key },
                                         { model.select(null) }, { model.toggle(show) })
                                 }
                             }
@@ -260,9 +281,9 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                 confirmButton = { TextButton({ model.storageError.value = false }) { Text("OK") } })
             if (clearHistory) AlertDialog(onDismissRequest = { clearHistory = false },
                 title = { Text("Clear series history?") },
-                text = { Text("Your saved series will stay in Saved.") },
+                text = { Text("This also clears playback progress. Your saved series will stay in Saved.") },
                 confirmButton = { TextButton({
-                    model.update { it.copy(recent = emptyList()) }
+                    model.update { it.copy(recent = emptyList(), positions = emptyMap()) }
                     clearHistory = false
                 }) { Text("Clear all") } },
                 dismissButton = { TextButton({ clearHistory = false }) { Text("Cancel") } })
@@ -345,17 +366,13 @@ private fun CatalogRow(title: String, metadata: String, index: Int, art: Modifie
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Details(show: Show, episodes: Episodes, muted: Boolean, artwork: Modifier, saved: Boolean,
-                    playing: Boolean, closePlayer: () -> Unit, openPlayer: () -> Unit,
+private fun Details(show: Show, episodes: Episodes, positions: Map<String, Long>, artwork: Modifier, saved: Boolean,
+                    openPlayer: () -> Unit,
                     back: () -> Unit, toggle: () -> Unit) {
     val live by episodes.state.collectAsStateWithLifecycle()
     val state = live?.takeIf { it.show.key == show.key }
     val numbers = state?.numbers.orEmpty()
-    if (playing && state?.number != null && state.selectedMode != null) {
-        PlayerScreen(Selection(show, state.number), checkNotNull(state.selectedMode), episodes, muted) {
-            closePlayer()
-        }
-    }
+    val resume = positions["${show.key}/${state?.number}"] ?: 0L
     val pin = LocalConfiguration.current.screenHeightDp > 500 && LocalDensity.current.fontScale < 1.5f
     LazyColumn(contentPadding = PaddingValues(18.dp, 10.dp)) {
         item {
@@ -378,8 +395,8 @@ private fun Details(show: Show, episodes: Episodes, muted: Boolean, artwork: Mod
             Spacer(Modifier.height(14.dp))
         }
         if (state != null) {
-            if (pin) stickyHeader { EpisodeOptions(state, episodes, openPlayer) }
-            else item { EpisodeOptions(state, episodes, openPlayer) }
+            if (pin) stickyHeader { EpisodeOptions(state, episodes, resume, openPlayer) }
+            else item { EpisodeOptions(state, episodes, resume, openPlayer) }
         }
         itemsIndexed(numbers, key = { _, number -> number }) { i, number ->
             val active = number == state?.number
@@ -404,7 +421,7 @@ internal val AudioMode.label get() = if (this == AudioMode.DUB) "Dub" else "Sub"
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun EpisodeOptions(state: EpisodeState, episodes: Episodes, play: () -> Unit) {
+private fun EpisodeOptions(state: EpisodeState, episodes: Episodes, resume: Long, play: () -> Unit) {
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 10.dp)) {
         Text(state.number?.let { "Episode $it audio" } ?: "Episodes",
             style = MaterialTheme.typography.titleLarge, fontWeight = Bold,
@@ -447,7 +464,7 @@ private fun EpisodeOptions(state: EpisodeState, episodes: Episodes, play: () -> 
                     modifier = Modifier.padding(top = 10.dp).fillMaxWidth().heightIn(min = 56.dp)) {
                     Icon(Icons.Default.PlayArrow, null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Play episode ${state.number}")
+                    Text(if (resume > 0) "Resume episode ${state.number} · ${clockTime(resume)}" else "Play episode ${state.number}")
                 }
                 Text("Episodes (${state.numbers.size})", Modifier.padding(top = 16.dp),
                     style = MaterialTheme.typography.titleMedium, fontWeight = Bold)

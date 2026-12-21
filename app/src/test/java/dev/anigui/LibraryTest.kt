@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LibraryTest {
+    @Test fun episodeProgressAndSpecials() {
+        val show = Show("a", null, "Title")
+        val first = Selection(show, "1")
+        val special = Selection(show, "1.5")
+        val saved = LibraryState().checkpoint(first, 5000).checkpoint(special, 8000)
+        assertEquals(mapOf("a/1" to 5000L, "a/1.5" to 8000L), saved.positions)
+        assertEquals(saved.positions, saved.copy(record = false).checkpoint(first, 9000).positions)
+        assertEquals(mapOf("a/1.5" to 8000L), saved.checkpoint(first, 0).positions)
+        val episode = EpisodeState(show, listOf("1", "1.5", "3"), "1")
+        assertEquals("1.5", episode.nextNumber)
+        assertEquals("3", episode.copy(number = "1.5").nextNumber)
+        assertNull(episode.copy(number = "3").nextNumber)
+    }
+
     @Test fun historyBoundDeduplicationAndPause() {
         val full = (1..25).fold(LibraryState()) { state, n -> state.opened(Show("$n", null, "Title $n")) }
         assertEquals(20, full.recent.size)

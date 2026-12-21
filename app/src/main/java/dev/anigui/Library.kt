@@ -17,8 +17,15 @@ internal data class LibraryState(
     val recent: List<Show> = emptyList(),
     val record: Boolean = true,
     val dynamic: Boolean = false,
-    val audio: AudioMode? = null
+    val audio: AudioMode? = null,
+    val positions: Map<String, Long> = emptyMap()
 ) {
+    fun checkpoint(selection: Selection, ms: Long): LibraryState {
+        if (!record) return this
+        val key = "${selection.show.key}/${selection.number}"
+        return copy(positions = if (ms < 1000) positions - key else positions + (key to ms))
+    }
+
     fun opened(show: Show): LibraryState {
         if (!record) return this
         return copy(recent = (listOf(show) + recent.filterNot { it.key == show.key }).take(20))
@@ -48,6 +55,7 @@ private object RetireQueryHistory : DataMigration<Preferences> {
 
 private val recordKey = booleanPreferencesKey("record")
 private val dynamicKey = booleanPreferencesKey("dynamic")
+private val positionsKey = stringSetPreferencesKey("episodePositions")
 private val audioKey = stringPreferencesKey("audio")
 
 private fun encodeShows(shows: List<Show>): String {
@@ -76,6 +84,9 @@ private fun decode(prefs: Preferences): LibraryState {
         recent = decodeShows(prefs[historyKey]),
         record = prefs[recordKey] ?: true,
         dynamic = prefs[dynamicKey] ?: false,
+        positions = prefs[positionsKey].orEmpty().associate {
+            it.substringBeforeLast(':') to (it.substringAfterLast(':').toLongOrNull() ?: 0L)
+        },
         audio = AudioMode.entries.find { it.name == prefs[audioKey] }
     )
 }
@@ -92,6 +103,9 @@ internal class Library(file: File? = null) {
             val after = transform(before)
             if (before.shows != after.shows) prefs[favoritesKey] = encodeShows(after.shows)
             if (before.recent != after.recent) prefs[historyKey] = encodeShows(after.recent)
+            if (before.positions != after.positions) {
+                prefs[positionsKey] = after.positions.map { (key, ms) -> "$key:$ms" }.toSet()
+            }
             prefs[recordKey] = after.record
             prefs[dynamicKey] = after.dynamic
             if (after.audio == null) prefs.remove(audioKey) else prefs[audioKey] = after.audio.name

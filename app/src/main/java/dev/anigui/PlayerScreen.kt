@@ -41,7 +41,8 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun PlayerScreen(
-    selection: Selection, mode: AudioMode, episodes: Episodes, muted: Boolean, close: () -> Unit
+    selection: Selection, mode: AudioMode, episodes: Episodes, muted: Boolean,
+    resume: Long, save: (Long) -> Unit, next: String?, close: () -> Unit
 ) {
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     Dialog(onDismissRequest = { if (fullscreen) fullscreen = false else close() }, properties = DialogProperties(
@@ -62,7 +63,7 @@ internal fun PlayerScreen(
         var attempt by remember(mode) { mutableIntStateOf(0) }
         var retry by remember { mutableIntStateOf(0) }
         var error by remember(mode) { mutableStateOf<String?>(null) }
-        var position by rememberSaveable { mutableLongStateOf(0L) }
+        var position by rememberSaveable { mutableLongStateOf(resume) }
         var play by rememberSaveable { mutableStateOf(true) }
         LaunchedEffect(retry, mode) {
             try {
@@ -95,7 +96,7 @@ internal fun PlayerScreen(
                         CircularProgressIndicator(color = Color.White)
                     }
                     else -> key(source) {
-                        Stream(source, muted, position, play, fullscreen, { fullscreen = !fullscreen },
+                        Stream(source, muted, position, play, save, next, episodes::choose, fullscreen, { fullscreen = !fullscreen },
                             volume, { volume = it }, episodes.state.value?.modes.orEmpty(), episodes::language,
                             { offset, playing ->
                             position = offset
@@ -115,6 +116,7 @@ internal fun PlayerScreen(
 @Composable
 private fun Stream(
     source: Source, muted: Boolean, start: Long, autoplay: Boolean,
+    save: (Long) -> Unit, next: String?, choose: (String) -> Unit,
     fullscreen: Boolean, toggleFullscreen: () -> Unit, volume: Float, setVolume: (Float) -> Unit,
     modes: Set<AudioMode>, changeMode: (AudioMode) -> Unit,
     progress: (Long, Boolean) -> Unit, failed: () -> Unit
@@ -150,6 +152,10 @@ private fun Stream(
             .setPreferredTextLanguage("en")
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, source.mode == AudioMode.DUB)
             .build()
+        var rendered = false
+        fun checkpoint() {
+            if (rendered) save(if (engine.playbackState == Player.STATE_ENDED) 0L else engine.currentPosition.coerceAtLeast(0L))
+        }
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(size: VideoSize) {
                 if (size.height > 0 && size.width > 0) ratio = size.width * size.pixelWidthHeightRatio / size.height
@@ -159,7 +165,13 @@ private fun Stream(
                 captionsVisible = group.cues.any { !it.text.isNullOrBlank() }
                 subtitles.setCues(group.cues)
             }
-            override fun onRenderedFirstFrame() { firstFrame = true }
+            override fun onRenderedFirstFrame() { rendered = true; firstFrame = true }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (!isPlaying) checkpoint()
+            }
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED) checkpoint()
+            }
             override fun onEvents(player: Player, events: Player.Events) {
                 buffering = player.playbackState == Player.STATE_BUFFERING
                 ended = player.playbackState == Player.STATE_ENDED
@@ -176,6 +188,7 @@ private fun Stream(
         engine.prepare()
         player = engine
         onStopOrDispose {
+            checkpoint()
             position = engine.currentPosition.coerceAtLeast(0L)
             player = null
             subtitles.setCues(emptyList())
@@ -187,9 +200,14 @@ private fun Stream(
     }
     LaunchedEffect(player) {
         val engine = player ?: return@LaunchedEffect
+        var lastSave = position
         while (player === engine) {
             position = engine.currentPosition.coerceAtLeast(0L)
             progress(position, engine.playWhenReady)
+            if (firstFrame && engine.isPlaying && kotlin.math.abs(position - lastSave) >= 5000) {
+                save(position)
+                lastSave = position
+            }
             delay(300)
         }
     }
@@ -257,6 +275,8 @@ private fun Stream(
                         if (!playing || ended) Icon(Icons.Default.PlayArrow, null)
                         Text(when { ended -> "Replay"; playing -> "Pause"; else -> "Play" })
                     }
+                    if (next != null) TextButton({ choose(next) },
+                        Modifier.semantics { contentDescription = "Next episode $next" }) { Text("Next") }
                     TextButton({ player?.seekTo((position + 10000).coerceAtMost(duration)) }, enabled = duration > 0) {
                         Text("+10 s")
                     }
@@ -266,7 +286,7 @@ private fun Stream(
     }
 }
 
-private fun clockTime(ms: Long): String {
+internal fun clockTime(ms: Long): String {
     val seconds = ms / 1000
     return String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)
 }
