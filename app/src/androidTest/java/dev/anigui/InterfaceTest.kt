@@ -1,6 +1,7 @@
 package dev.anigui
 
 import android.graphics.Bitmap
+import android.content.pm.ActivityInfo
 import androidx.activity.compose.setContent
 import androidx.activity.BackEventCompat
 import androidx.compose.runtime.CompositionLocalProvider
@@ -110,10 +111,25 @@ class InterfaceTest {
         ui.onNode(hasText("Sub") and hasAnyAncestor(isDialog())).performClick()
         waitForLabel("Ep. 1  ·  Sub")
         ui.waitUntil(60000) { ui.onAllNodesWithTag("video-frame").fetchSemanticsNodes().isNotEmpty() }
+        val playingActivity = ui.activity
+        ui.runOnUiThread { playingActivity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        ui.waitUntil(10000) {
+            ui.onAllNodesWithText("Ep. 1  ·  Sub").fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithTag("video-frame").assertExists()
+        ui.runOnUiThread { playingActivity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+        ui.waitUntil(10000) {
+            ui.onAllNodesWithText("Ep. 1  ·  Sub").fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithTag("video-frame").assertIsDisplayed()
         ui.onNodeWithContentDescription("Playback settings").performClick()
+        val englishTrack = ui.onAllNodes(hasText("English", substring = true) and isSelectable())
+        if (englishTrack.fetchSemanticsNodes().isNotEmpty()) englishTrack[0].performScrollTo().performClick()
         ui.onNodeWithText("Off").performScrollTo().assertIsNotSelected()
-        ui.onNodeWithText("Off").performClick().assertIsSelected()
         ui.onNodeWithText("Done").performClick()
+        ui.waitUntil(60000) {
+            ui.onAllNodesWithContentDescription("Caption visible").fetchSemanticsNodes().isNotEmpty()
+        }
         ui.onNodeWithContentDescription("Back to episodes").performClick()
         ui.onNodeWithText("Sub").assertIsSelected()
         ui.onNodeWithText("Play episode 1").assertIsEnabled()

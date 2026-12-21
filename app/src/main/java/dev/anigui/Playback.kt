@@ -8,7 +8,7 @@ import org.json.JSONObject
 
 enum class AudioMode { SUB, DUB }
 
-internal class Caption(val language: String, val label: String, val url: String, val mime: String)
+internal data class Caption(val language: String, val label: String, val url: String, val mime: String)
 
 class Source internal constructor(
     val mode: AudioMode,
@@ -17,6 +17,8 @@ class Source internal constructor(
     internal val headers: Map<String, String>,
     internal val captions: List<Caption> = emptyList()
 ) {
+    internal fun withCaptions(value: List<Caption>) = Source(mode, address, hls, headers, value)
+
     fun mediaItem(): MediaItem = MediaItem.Builder().setUri(address).apply {
         setSubtitleConfigurations(captions.map { caption ->
             MediaItem.SubtitleConfiguration.Builder(Uri.parse(caption.url))
@@ -25,6 +27,20 @@ class Source internal constructor(
         })
         if (hls) setMimeType(MimeTypes.APPLICATION_M3U8)
     }.build()
+}
+
+internal fun captionMime(content: String, declared: String): String {
+    val sample = content.trimStart('\uFEFF', ' ', '\r', '\n', '\t')
+    return when {
+        sample.startsWith("[Script Info]", ignoreCase = true) ||
+            sample.startsWith("[V4+ Styles]", ignoreCase = true) -> MimeTypes.TEXT_SSA
+        sample.startsWith("WEBVTT", ignoreCase = true) -> MimeTypes.TEXT_VTT
+        sample.startsWith("<?xml", ignoreCase = true) || sample.startsWith("<tt", ignoreCase = true) ->
+            MimeTypes.APPLICATION_TTML
+        Regex("(?m)^\\d+\\s*\\r?\\n\\d{2}:\\d{2}:\\d{2}[,.]\\d{3}\\s*-->").containsMatchIn(sample) ->
+            MimeTypes.APPLICATION_SUBRIP
+        else -> declared
+    }
 }
 
 suspend fun Miruro.sources(selection: Selection) = parseSources(watch(selection))

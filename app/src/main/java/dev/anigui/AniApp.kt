@@ -48,6 +48,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
     var clearHistory by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(Tab.DISCOVER) }
     var settings by rememberSaveable { mutableStateOf(false) }
+    var playerShowKey by rememberSaveable { mutableStateOf<String?>(null) }
     val state by model.state.collectAsStateWithLifecycle()
     val query = state.query
     val chosen by model.selected.collectAsStateWithLifecycle()
@@ -71,7 +72,9 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
     AniTheme(dynamic, dark) {
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).safeDrawingPadding()) {
             val wide = maxWidth >= 840.dp && LocalDensity.current.fontScale < 1.6f
-            val destination = if (wide) null else chosen
+            // Keep the current details destination while the player is open. Crossing
+            // the wide-layout breakpoint would otherwise replace its player composition.
+            val destination = if (wide && playerShowKey == null) null else chosen
             val navigation = remember { SeekableTransitionState(destination) }
             val transition = rememberTransition(navigation, label = "Series navigation")
             LaunchedEffect(destination) { navigation.animateTo(destination) }
@@ -243,6 +246,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                             Box(Modifier.weight(1f)) {
                                 key(show.key) {
                                     Details(show, model.episodes, muted, art(show.key), saved.any { it.key == show.key },
+                                        playerShowKey == show.key, { playerShowKey = null }, { playerShowKey = show.key },
                                         { model.select(null) }, { model.toggle(show) })
                                 }
                             }
@@ -341,14 +345,15 @@ private fun CatalogRow(title: String, metadata: String, index: Int, art: Modifie
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Details(show: Show, episodes: Episodes, muted: Boolean, artwork: Modifier, saved: Boolean, back: () -> Unit, toggle: () -> Unit) {
+private fun Details(show: Show, episodes: Episodes, muted: Boolean, artwork: Modifier, saved: Boolean,
+                    playing: Boolean, closePlayer: () -> Unit, openPlayer: () -> Unit,
+                    back: () -> Unit, toggle: () -> Unit) {
     val live by episodes.state.collectAsStateWithLifecycle()
     val state = live?.takeIf { it.show.key == show.key }
     val numbers = state?.numbers.orEmpty()
-    var playing by rememberSaveable(show.key) { mutableStateOf(false) }
     if (playing && state?.number != null && state.selectedMode != null) {
         PlayerScreen(Selection(show, state.number), checkNotNull(state.selectedMode), episodes, muted) {
-            playing = false
+            closePlayer()
         }
     }
     val pin = LocalConfiguration.current.screenHeightDp > 500 && LocalDensity.current.fontScale < 1.5f
@@ -373,8 +378,8 @@ private fun Details(show: Show, episodes: Episodes, muted: Boolean, artwork: Mod
             Spacer(Modifier.height(14.dp))
         }
         if (state != null) {
-            if (pin) stickyHeader { EpisodeOptions(state, episodes) { playing = true } }
-            else item { EpisodeOptions(state, episodes) { playing = true } }
+            if (pin) stickyHeader { EpisodeOptions(state, episodes, openPlayer) }
+            else item { EpisodeOptions(state, episodes, openPlayer) }
         }
         itemsIndexed(numbers, key = { _, number -> number }) { i, number ->
             val active = number == state?.number

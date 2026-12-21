@@ -1,6 +1,8 @@
 package dev.anigui
 
 import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import java.net.SocketTimeoutException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,7 +52,17 @@ internal class Episodes(
 
     suspend fun resolve(selection: Selection, mode: AudioMode): List<Source> {
         val page = watch(selection)
-        return withContext(parser) { parseSources(page).candidates(mode) }
+        val sources = withContext(parser) { parseSources(page).candidates(mode) }
+        return withContext(Dispatchers.IO) {
+            sources.map { source ->
+                val english = source.captions.firstOrNull { it.language == "en" }
+                    ?: source.captions.firstOrNull()
+                if (english == null) source else {
+                    val mime = sniffCaptionMime(source, english)
+                    source.withCaptions(source.captions.map { it.copy(mime = mime) })
+                }
+            }
+        }
     }
 
     fun retry() {
@@ -93,5 +105,28 @@ internal class Episodes(
             ensureActive()
             mutable.value = outcome
         }
+    }
+}
+
+private fun sniffCaptionMime(source: Source, caption: Caption): String {
+    val connection = runCatching { URL(caption.url).openConnection() as HttpURLConnection }.getOrNull()
+        ?: return caption.mime
+    return try {
+        connection.connectTimeout = 3500
+        connection.readTimeout = 5000
+        connection.instanceFollowRedirects = true
+        connection.setRequestProperty("Range", "bytes=0-2047")
+        source.headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
+        if (connection.responseCode !in 200..299) return caption.mime
+        val sample = connection.inputStream.use { input ->
+            val bytes = ByteArray(4096)
+            val count = input.read(bytes)
+            if (count <= 0) "" else String(bytes, 0, count, Charsets.UTF_8)
+        }
+        captionMime(sample, caption.mime)
+    } catch (_: IOException) {
+        caption.mime
+    } finally {
+        connection.disconnect()
     }
 }

@@ -134,6 +134,7 @@ private fun Stream(
     var duration by remember { mutableLongStateOf(0L) }
     var position by remember { mutableLongStateOf(start) }
     var drag by remember { mutableStateOf<Float?>(null) }
+    var captionsVisible by remember { mutableStateOf(false) }
 
     LifecycleStartEffect(source) {
         firstFrame = false
@@ -154,7 +155,10 @@ private fun Stream(
                 if (size.height > 0 && size.width > 0) ratio = size.width * size.pixelWidthHeightRatio / size.height
             }
             override fun onTracksChanged(current: Tracks) { tracks = current }
-            override fun onCues(group: CueGroup) { subtitles.setCues(group.cues) }
+            override fun onCues(group: CueGroup) {
+                captionsVisible = group.cues.any { !it.text.isNullOrBlank() }
+                subtitles.setCues(group.cues)
+            }
             override fun onRenderedFirstFrame() { firstFrame = true }
             override fun onEvents(player: Player, events: Player.Events) {
                 buffering = player.playbackState == Player.STATE_BUFFERING
@@ -210,7 +214,9 @@ private fun Stream(
             contentAlignment = Alignment.Center) {
             Box(Modifier.aspectRatio(ratio)) {
                 AndroidView({ view }, Modifier.matchParentSize().testTag(if (firstFrame) "video-frame" else "video"))
-                AndroidView({ subtitles }, Modifier.matchParentSize())
+                AndroidView({ subtitles }, Modifier.matchParentSize()
+                    .testTag(if (captionsVisible) "captions-visible" else "captions-hidden")
+                    .semantics { contentDescription = if (captionsVisible) "Caption visible" else "Captions" })
             }
             if (buffering) CircularProgressIndicator(color = Color.White)
         }
