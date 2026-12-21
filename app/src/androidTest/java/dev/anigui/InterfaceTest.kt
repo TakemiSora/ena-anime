@@ -101,7 +101,7 @@ class InterfaceTest {
         searchFor("Frieren")
         waitForLabel(title)
         ui.onNodeWithText(title).performClick()
-        waitForLabel("Dub")
+        waitForLabel("Sub")
         ui.onNodeWithText("Dub").performClick()
         ui.onNodeWithText("Play episode 1").performScrollTo().performClick()
         waitForLabel("Ep. 1  ·  Dub")
@@ -251,11 +251,12 @@ class InterfaceTest {
         ui.onNodeWithContentDescription("Episode 1.5").performClick()
         waitForLabel("Retry")
         ui.onNodeWithText("Retry").performClick()
-        waitForLabel("Sub")
+        waitForLabel("Episode 1.5 audio")
         ui.onNodeWithContentDescription("Episode 1.5").assertIsSelected()
         ui.onNodeWithText("Dub").assertDoesNotExist()
         ui.onNodeWithText("Sub").assertIsNotSelected().performClick().assertIsSelected()
     }
+
 
     @Test fun offlineSearchRetainsQuery() {
         var offline = true

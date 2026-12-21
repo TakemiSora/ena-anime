@@ -461,7 +461,7 @@ private fun EpisodeCalendar(state: EpisodeState, positions: Map<String, Long>, c
                 }
             }
         }, confirmButton = { TextButton({ picker = false }) { Text("Cancel") } })
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.testTag("episode-calendar"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (pages.size > 1) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton({ page-- }, enabled = page > 0) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous page")
@@ -510,22 +510,32 @@ internal val AudioMode.label get() = if (this == AudioMode.DUB) "Dub" else "Sub"
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun EpisodeOptions(state: EpisodeState, episodes: Episodes, resume: Long, play: () -> Unit) {
+    val optionHeight = 166.dp
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 10.dp)) {
         Text(state.number?.let { "Episode $it audio" } ?: "Episodes",
             style = MaterialTheme.typography.titleMedium, fontWeight = Bold,
             modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(10.dp))
-        when {
-            state.loading -> Row(verticalAlignment = Alignment.CenterVertically) {
-                CatalogLoading()
-                Text(if (state.number == null) "Loading episodes…" else "Checking languages…",
-                    Modifier.padding(start = 12.dp))
-            }
-            state.error != null -> {
-                Text(state.error, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                TextButton(episodes::retry) { Text("Retry") }
-            }
-            else -> {
+        Box(Modifier.fillMaxWidth().height(optionHeight), contentAlignment = Alignment.Center) {
+            when {
+                state.loading -> Row(
+                    Modifier.fillMaxWidth().testTag("episode-checking"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    CatalogLoading()
+                    Text(if (state.number == null) "Loading episodes…" else "Checking languages…",
+                        Modifier.padding(start = 12.dp).semantics { liveRegion = LiveRegionMode.Polite })
+                }
+                state.error != null -> Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(state.error, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    TextButton(episodes::retry) { Text("Retry") }
+                }
+                else -> Column(Modifier.fillMaxWidth()) {
                 if (state.selectedMode == null) {
                     Text("${state.preferred?.label} unavailable for this episode. Choose another language.",
                         Modifier.semantics { liveRegion = LiveRegionMode.Polite }.padding(bottom = 8.dp))
@@ -556,6 +566,7 @@ private fun EpisodeOptions(state: EpisodeState, episodes: Episodes, resume: Long
                 }
                 Text("Episodes (${state.numbers.size})", Modifier.padding(top = 16.dp),
                     style = MaterialTheme.typography.titleMedium, fontWeight = Bold)
+                }
             }
         }
     }
