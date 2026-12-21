@@ -5,6 +5,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class UpstreamFormatTest {
+    @Test fun recommendationsUseAiringArtworkAndRealSeriesKeys() = runBlocking {
+        val entry = """{id:"series",title:{english:"Dynamic"},format:"TV",status:"RELEASING",is_adult:false,cover_url:"https://example.org/c.jpg",banner_url:"https://example.org/b.jpg"}"""
+        val excluded = entry.replace("series", "excluded").replace("is_adult:false", "is_adult:true")
+        val page = """airing:[$entry,$excluded,$entry],upcoming:[${entry.replace("series", "future")}]"""
+        val result = Miruro { page }.airing().single()
+        assertEquals("series", result.key)
+        assertEquals("https://example.org/c.jpg", result.cover)
+        assertEquals("https://example.org/b.jpg", result.banner)
+        assertTrue(runCatching { Miruro { "missing" }.airing() }.exceptionOrNull() is PageChanged)
+    }
+
     @Test fun duplicateTitles() = runBlocking {
         val item = """external_ids:{anilist:["1"]},title:{romaji:"A"},format:"TV"}"""
         val catalog = Miruro { """items:[{id:"x",$item,{id:"y",$item],entityItems:[]""" }

@@ -63,6 +63,7 @@ private fun encodeShows(shows: List<Show>): String {
     shows.forEach { show ->
         rows.put(JSONObject().put("key", show.key).put("id", show.aniListId)
             .put("title", show.title).put("format", show.format)
+            .put("cover", show.cover).put("banner", show.banner)
             .put("year", show.year).put("count", show.episodeCount))
     }
     return rows.toString()
@@ -74,7 +75,8 @@ private fun decodeShows(value: String?): List<Show> {
         val row = rows.getJSONObject(it)
         Show(row.getString("key"), row.optInt("id").takeIf { it > 0 }, row.getString("title"),
             row.optString("format").ifBlank { null }, row.optInt("year").takeIf { it > 0 },
-            row.optInt("count").takeIf { it > 0 })
+            row.optInt("count").takeIf { it > 0 },
+            row.optString("cover").ifBlank { null }, row.optString("banner").ifBlank { null })
     }
 }
 

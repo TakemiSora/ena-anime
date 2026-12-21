@@ -24,8 +24,25 @@ internal class SearchModel(
     private val handle: SavedStateHandle,
     watch: suspend (Selection) -> String = Miruro()::watch,
     private val library: Library = Library(),
+    private val recommendations: (suspend () -> List<Show>)? = null,
     private val lookup: suspend (String) -> List<Show>
 ) : ViewModel() {
+
+    private val feed = MutableStateFlow<Results>(Results.Idle)
+    val featured = feed.asStateFlow()
+
+    fun refresh() {
+        val load = recommendations ?: return
+        if (feed.value == Results.Loading) return
+        feed.value = Results.Loading
+        viewModelScope.launch {
+            feed.value = try {
+                Results.Ready(load())
+            } catch (_: IOException) {
+                Results.Failed("Couldn’t load featured anime. You can still search.")
+            }
+        }
+    }
 
     private val mutable = MutableStateFlow(SearchState(handle["query"] ?: ""))
     val state = mutable.asStateFlow()
@@ -49,10 +66,12 @@ internal class SearchModel(
         }
     }
 
+    private var artworkRequest: Job? = null
     private val selection = MutableStateFlow<Show?>(null)
     val selected = selection.asStateFlow()
 
     init {
+        refresh()
         if (handle.get<Boolean>("submitted") == true) startSearch(state.value.query)
     }
 
@@ -65,6 +84,22 @@ internal class SearchModel(
         if (show != null) update { it.opened(show) }
         selection.value = show
         episodes.open(show, preferences.value.audio)
+        artworkRequest?.cancel()
+        // Older library entries have no artwork. Resolve only the series the user opens.
+        if (show != null && recommendations != null && show.cover == null && show.banner == null) {
+            artworkRequest = viewModelScope.launch {
+                val match = try {
+                    lookup(show.title).firstOrNull { it.key == show.key }
+                } catch (_: IOException) { null } ?: return@launch
+                ensureActive()
+                val updated = show.copy(cover = match.cover, banner = match.banner)
+                selection.value = updated
+                update { library ->
+                    fun enrich(rows: List<Show>) = rows.map { if (it.key == show.key) updated else it }
+                    library.copy(shows = enrich(library.shows), recent = enrich(library.recent))
+                }
+            }
+        }
     }
 
     fun toggle(show: Show) = update { it.toggle(show) }

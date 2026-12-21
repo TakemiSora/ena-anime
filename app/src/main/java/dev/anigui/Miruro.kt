@@ -14,7 +14,9 @@ data class Show(
     val title: String,
     val format: String? = null,
     val year: Int? = null,
-    val episodeCount: Int? = null
+    val episodeCount: Int? = null,
+    val cover: String? = null,
+    val banner: String? = null
 ) {
     val metadata: String get() = listOfNotNull(
         format, year?.toString(), episodeCount?.let { if (it == 1) "1 episode" else "$it episodes" }
@@ -30,7 +32,19 @@ class Miruro(private val fetch: (String) -> String = ::fetchPage) {
         val page = fetch("/search?q=" + URLEncoder.encode(query.trim(), "UTF-8"))
         val raw = page.substringAfterLast("items:[", "").substringBefore("],entityItems:", "!")
         if (raw.isBlank()) return@withContext emptyList()
+        parseShows(raw)
+    }
+
+    suspend fun airing(): List<Show> = withContext(Dispatchers.IO) {
+        val raw = fetch("/").substringAfterLast("airing:[", "").substringBefore("],upcoming:")
+        val shows = parseShows(raw, airing = true)
+        val featured = shows.filter { it.banner != null }.shuffled().take(4)
+        featured + shows.filterNot { it in featured }
+    }
+
+    private fun parseShows(raw: String, airing: Boolean = false): List<Show> {
         val shows = raw.removePrefix("{id:").split("},{id:").map { "{id:$it" }.mapNotNull { item ->
+            if (airing && ("is_adult:false" !in item || "status:\"RELEASING\"" !in item)) return@mapNotNull null
             val key = Regex("""^\{id:"([A-Za-z0-9_-]+)"""").find(item)?.groupValues?.get(1)
                 ?: return@mapNotNull null
             val id = Regex("""anilist:\["(\d+)"\]""").find(item)?.groupValues?.get(1)?.toIntOrNull()
@@ -47,10 +61,15 @@ class Miruro(private val fetch: (String) -> String = ::fetchPage) {
                 ?.groupValues?.get(1)?.toIntOrNull()
             val count = Regex("""(?:episodes|episode_count|total_episodes):"?(\d+)""").find(item)
                 ?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 }
-            Show(key, id, title, format, year, count)
+            fun image(name: String): String? {
+                val url = item.substringAfter(",$name:\"", "").substringBefore('"')
+                return url.takeIf { it.startsWith("https://") && it.length <= 2048 }
+            }
+            Show(key, id, title, format, year, count, image("cover_url"),
+                image("banner_url") ?: image("background_url"))
         }
         if (shows.isEmpty()) throw PageChanged()
-        shows.distinctBy { it.key }
+        return shows.distinctBy { it.key }
     }
 
     internal suspend fun watch(selection: Selection): String = withContext(Dispatchers.IO) {

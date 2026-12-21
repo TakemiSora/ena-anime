@@ -42,14 +42,6 @@ private fun reduceMotion() = LocalReduceMotion.current ||
 
 private enum class Tab { DISCOVER, SAVED, HISTORY }
 
-private val suggestions = listOf(
-    "Mushishi" to "Mystery · Supernatural",
-    "Mob Psycho 100" to "Action · Comedy",
-    "Samurai Champloo" to "Adventure · Samurai",
-    "Violet Evergarden" to "Drama · Fantasy"
-)
-private val Show.artIndex get() = key.hashCode() and Int.MAX_VALUE
-
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, muted: Boolean = false) {
@@ -61,6 +53,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
     var settings by rememberSaveable { mutableStateOf(false) }
     var playerShowKey by remember { mutableStateOf<String?>(null) }
     val state by model.state.collectAsStateWithLifecycle()
+    val featured by model.featured.collectAsStateWithLifecycle()
     val query = state.query
     val chosen by model.selected.collectAsStateWithLifecycle()
     val saved = preferences.shows
@@ -105,7 +98,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
         }
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).safeDrawingPadding()) {
             val wide = maxWidth >= 840.dp && LocalDensity.current.fontScale < 1.6f
-            val destination = if (wide) null else chosen
+            val destination = remember(wide, chosen?.key) { if (wide) null else chosen }
             val reduced = reduceMotion()
             val navigation = remember(reduced, if (reduced) destination else null) {
                 SeekableTransitionState(destination)
@@ -117,7 +110,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
             PredictiveBackHandler(chosen != null || tab != Tab.DISCOVER || query.isNotEmpty()) { events ->
                 try {
                     events.collect { event ->
-                        if (!wide && chosen != null && navigation.currentState == chosen &&
+                        if (!wide && chosen != null && navigation.currentState?.key == chosen?.key &&
                             !reduced
                         ) navigation.seekTo(event.progress, null)
                     }
@@ -190,30 +183,33 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                     when (results) {
                                         Results.Idle -> {
                                             if (query.isBlank()) {
-                                                item("featured") {
-                                                    Spacer(Modifier.height(20.dp))
-                                                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp))
-                                                        .clickable { search("Frieren") }) {
-                                                        Landscape(0, Modifier.matchParentSize(), true)
-                                                        Column(Modifier.padding(22.dp).widthIn(max = 260.dp)) {
-                                                            Surface(color = Color(0xAA211833), shape = CircleShape) {
-                                                                Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                                                    verticalAlignment = Alignment.CenterVertically) {
-                                                                    Icon(Icons.Default.Search, null, Modifier.size(16.dp), tint = Color.White)
-                                                                    Spacer(Modifier.width(6.dp))
-                                                                    Text("FEATURED SEARCH", color = Color.White, style = MaterialTheme.typography.labelMedium)
-                                                                }
-                                                            }
-                                                            Spacer(Modifier.height(40.dp))
-                                                            Text("Frieren", color = Color.White, style = MaterialTheme.typography.displaySmall, fontWeight = Bold)
-                                                            Text("Beyond Journey’s End", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                                                when (val feed = featured) {
+                                                    Results.Idle -> Unit
+                                                    Results.Loading -> item {
+                                                        Box(Modifier.fillMaxWidth().height(212.dp), contentAlignment = Alignment.Center) {
+                                                            CatalogLoading()
                                                         }
                                                     }
-                                                }
-                                                item { SectionTitle("Suggested searches") }
-                                                itemsIndexed(suggestions) { i, (title, genre) ->
-                                                    CatalogRow(title, genre, i + 1, Modifier, false, groupShape(i, suggestions.size), suggestion = true) {
-                                                        search(title)
+                                                    is Results.Failed -> item {
+                                                        Text(feed.message, Modifier.padding(top = 20.dp))
+                                                        TextButton(model::refresh) { Text("Retry") }
+                                                    }
+                                                    is Results.Ready -> {
+                                                        val picks = feed.shows.take(4)
+                                                        val rows = feed.shows.drop(picks.size)
+                                                        if (picks.isNotEmpty()) item("featured") {
+                                                            key(picks) { Featured(picks, model::select) }
+                                                        }
+                                                        item {
+                                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                                Box(Modifier.weight(1f)) { SectionTitle("Airing now") }
+                                                                IconButton(model::refresh) { Icon(Icons.Default.Refresh, "Refresh recommendations") }
+                                                            }
+                                                        }
+                                                        itemsIndexed(rows, key = { _, show -> show.key }) { i, show ->
+                                                            CatalogRow(show, art(show.key), chosen?.key == show.key,
+                                                                groupShape(i, rows.size)) { model.select(show) }
+                                                        }
                                                     }
                                                 }
                                             } else item {
@@ -258,7 +254,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                                 TextButton({ navigate(Tab.DISCOVER); model.edit("") }) { Text("Browse all") }
                                             }
                                             itemsIndexed(rows, key = { _, show -> show.key }) { i, show ->
-                                                CatalogRow(show.title, show.metadata, show.artIndex, art(show.key),
+                                                CatalogRow(show, art(show.key),
                                                     chosen?.key == show.key, groupShape(i, rows.size),
                                                     Modifier.animateItem(fadeInSpec = effects, placementSpec = spatial, fadeOutSpec = effects),
                                                     remove = if (tab != Tab.HISTORY) null else ({
@@ -287,7 +283,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                 }
                             }
                         }
-                        val show = if (wide) chosen else screen
+                        val show = if (wide || (screen != null && screen.key == chosen?.key)) chosen else screen
                         if (show != null) {
                             Box(Modifier.weight(1f)) {
                                 key(show.key) {
@@ -376,13 +372,15 @@ private fun SectionTitle(title: String) {
 }
 
 @Composable
-private fun CatalogRow(title: String, metadata: String, index: Int, art: Modifier,
+private fun CatalogRow(show: Show, art: Modifier,
                        selected: Boolean, shape: RoundedCornerShape, modifier: Modifier = Modifier,
-                       remove: (() -> Unit)? = null, suggestion: Boolean = false, open: () -> Unit) {
+                       remove: (() -> Unit)? = null, open: () -> Unit) {
+    val title = show.title
+    val metadata = show.metadata
     Surface(onClick = open, modifier = modifier, shape = shape,
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = if (suggestion) 9.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Landscape(index, Modifier.size(58.dp).then(art).clip(RoundedCornerShape(15.dp)))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Artwork(show, Modifier.size(58.dp, 76.dp).then(art).clip(RoundedCornerShape(15.dp)))
             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = Bold)
                 if (metadata.isNotEmpty()) Text(metadata, style = MaterialTheme.typography.bodyMedium,
@@ -390,7 +388,7 @@ private fun CatalogRow(title: String, metadata: String, index: Int, art: Modifie
             }
             if (remove != null) {
                 IconButton(remove) { Icon(Icons.Default.Close, "Remove $title from history") }
-            } else Icon(if (suggestion) Icons.Default.Search else Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+            } else Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
         }
     }
     Spacer(Modifier.height(3.dp))
@@ -409,7 +407,7 @@ private fun Details(show: Show, episodes: Episodes, positions: Map<String, Long>
     LazyColumn(contentPadding = PaddingValues(18.dp, 10.dp)) {
         item {
             Box(Modifier.fillMaxWidth().height(178.dp)) {
-                Landscape(show.artIndex, Modifier.matchParentSize().then(artwork).clip(RoundedCornerShape(32.dp)))
+                Artwork(show, Modifier.matchParentSize().then(artwork).clip(RoundedCornerShape(32.dp)), wide = true)
                 Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     FilledIconButton(back, Modifier.size(48.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xCC181524), contentColor = Color.White)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                     val presses = remember { MutableInteractionSource() }

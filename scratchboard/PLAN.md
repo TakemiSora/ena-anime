@@ -34,7 +34,7 @@ Compact layouts use shared artwork, slide and fade navigation, and seekable pred
 
 ## 3A. Live search and metadata
 
-Search runs after 500 ms without a meaningful edit. Explicit submissions and suggestions run immediately. Clearing cancels pending searches. SearchModel owns the submitted query, current results, selection and library updates. Miruro IDs distinguish duplicates. Display format, year and episode counts only when provided. Episode selection is covered in 3B.
+Search runs after 500 ms without a meaningful edit. Explicit submissions run immediately. Discover opens catalog recommendations directly by series ID. Clearing cancels pending searches. SearchModel owns the submitted query, current results, selection and library updates. Miruro IDs distinguish duplicates. Display format, year and episode counts only when provided. Episode selection is covered in 3B.
 
 ## 3B. Episodes and language verified
 
@@ -56,3 +56,9 @@ Preferences DataStore keeps favorites, the last 20 distinct opened series, dynam
 - 5A measured. Reused mountain geometry and batched tree drawing. Frame duration and sampled memory improved. Missed deadlines stayed near 3%. See [benchmark results](BUILD.md#phase-5a).
 - 5B verified on debug. See [device checks](BUILD.md#phase-5b) for coverage and limitations.
 - 5C. Finish release polish, packaging and documentation. Downloads are outside the initial release.
+
+## Discover and artwork
+
+The live Miruro airing list supplies up to four swipeable featured picks and the remaining Airing now rows. Picks favor banners and shuffle on launch or manual refresh. The feed uses catalog data and does not personalize by history. Search stays available when recommendations fail.
+
+Wide cards prefer banners and rows prefer covers. Artwork is sampled to size with three concurrent downloads and a 16 MiB memory cache. Landscape illustrations remain loading and error fallbacks. Saved and recent entries store artwork URLs. Opening an older entry can resolve its artwork via an exact series ID match in title search.

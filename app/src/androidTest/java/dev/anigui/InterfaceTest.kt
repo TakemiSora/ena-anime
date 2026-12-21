@@ -50,6 +50,30 @@ class InterfaceTest {
         }
     }
 
+    private fun searchFor(query: String) {
+        ui.onNode(hasSetTextAction()).performTextReplacement(query)
+        ui.onNodeWithContentDescription("Search catalog").performClick()
+    }
+
+    @Test fun liveRecommendations() {
+        org.junit.Assume.assumeTrue(androidx.test.platform.app.InstrumentationRegistry
+            .getArguments().getString("liveSearch") == "true")
+        val model = SearchModel(androidx.lifecycle.SavedStateHandle(),
+            recommendations = Miruro()::airing, lookup = Miruro()::search)
+        ui.runOnUiThread { ui.activity.setContent { AniApp(model = model) } }
+        waitForLabel("Featured")
+        val featured = (model.featured.value as Results.Ready).shows.first()
+        ui.waitUntil(25000) { ui.onAllNodesWithTag("art-${featured.key}", useUnmergedTree = true)
+            .fetchSemanticsNodes().isNotEmpty() }
+        snapshot("featured")
+        ui.onNodeWithText("Featured").performClick()
+        ui.onNodeWithContentDescription("Save series").assertIsDisplayed()
+        check(model.selected.value?.key == featured.key && model.state.value.query.isEmpty())
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithContentDescription("Refresh recommendations").performClick()
+        waitForLabel("Featured")
+    }
+
     @Test fun playerRetryAndExit() {
         var calls = 0
         val model = fake {
@@ -57,7 +81,7 @@ class InterfaceTest {
             fixture
         }
         ui.runOnUiThread { ui.activity.setContent { AniApp(model = model, muted = true) } }
-        ui.onNodeWithText("Frieren").performClick()
+        searchFor("Frieren")
         ui.onNodeWithText(title).performClick()
         waitForLabel("Play episode 1")
         ui.onNodeWithText("Play episode 1").performScrollTo().performClick()
@@ -74,7 +98,7 @@ class InterfaceTest {
             .getArguments().getString("livePlayback") == "true")
         val model = SearchModel(androidx.lifecycle.SavedStateHandle(), lookup = Miruro()::search)
         ui.runOnUiThread { ui.activity.setContent { AniApp(model = model, muted = true) } }
-        ui.onNodeWithText("Frieren").performClick()
+        searchFor("Frieren")
         waitForLabel(title)
         ui.onNodeWithText(title).performClick()
         waitForLabel("Dub")
@@ -203,7 +227,7 @@ class InterfaceTest {
             if (selection.number == "1") fixture.replace("sub", "dub") else fixture
         }
         ui.runOnUiThread { ui.activity.setContent { AniApp(model = model) } }
-        ui.onNodeWithText("Frieren").performClick()
+        searchFor("Frieren")
         ui.onNodeWithText(title).performClick()
         waitForLabel("Dub")
         ui.onNode(hasScrollToIndexAction()).performScrollToIndex(3)
@@ -223,7 +247,7 @@ class InterfaceTest {
             listOf(Show("retry", null, title))
         }
         ui.runOnUiThread { ui.activity.setContent { AniApp(model = model) } }
-        ui.onNodeWithText("Frieren").performClick()
+        searchFor("Frieren")
         ui.onNodeWithText("Couldn’t reach the catalog. Check your connection.").assertIsDisplayed()
         ui.onNode(hasSetTextAction() and hasText("Frieren")).assertExists()
         offline = false
@@ -251,7 +275,7 @@ class InterfaceTest {
             SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo,
                 androidx.compose.ui.semantics.ProgressBarRangeInfo.Indeterminate))
         ui.onNodeWithText("Done").performClick()
-        ui.onNodeWithText("Frieren").performClick()
+        searchFor("Frieren")
         ui.onNodeWithText(title).performClick()
         for (dpWidth in listOf(900, 390)) {
             ui.runOnIdle { width.intValue = dpWidth }
@@ -271,14 +295,14 @@ class InterfaceTest {
             listOf(Show("retry", null, title))
         }
         ui.runOnUiThread { ui.activity.setContent { AniApp(model = model) } }
-        ui.onNodeWithText("Frieren").performClick()
+        searchFor("Frieren")
         ui.onNodeWithText("Retry").performClick()
         ui.onNodeWithText(title).assertIsDisplayed()
     }
 
     @Test fun predictiveBackCancelAndCommit() {
         layout(390, 1f, true)
-        ui.onNode(hasText("Mushishi") and !hasSetTextAction()).performClick()
+        searchFor("Mushishi")
         ui.onNode(hasText("Mushishi") and !hasSetTextAction()).performClick()
         ui.onNodeWithContentDescription("Save series").performClick()
         val dispatcher = ui.activity.onBackPressedDispatcher
@@ -299,6 +323,7 @@ class InterfaceTest {
     }
 
     @Test fun loadingPreview() {
+        layout(390, 1f, true)
         ui.onNodeWithContentDescription("Settings").performClick()
         ui.onNodeWithText("Preview loading animation").performClick()
         ui.onNodeWithContentDescription("Loading").assertExists()
@@ -308,7 +333,7 @@ class InterfaceTest {
 
     @Test fun historyOnlyTracksOpenedShows() {
         layout(390, 1f, true)
-        ui.onNodeWithText("Frieren").performClick()
+        searchFor("Frieren")
         ui.onNodeWithText("History").performClick().assertIsSelected()
         ui.onNodeWithText("Open a series to see it here.").assertIsDisplayed()
         ui.onNodeWithText("Discover").performClick()
@@ -333,7 +358,7 @@ class InterfaceTest {
 
     @Test fun historyControls() {
         layout(390, 1f, true)
-        ui.onNodeWithText("Frieren").performClick()
+        searchFor("Frieren")
         ui.onNodeWithText(title).performClick()
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithText("History").performClick()
@@ -354,7 +379,7 @@ class InterfaceTest {
         val registry = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         org.junit.Assume.assumeTrue(ui.activity.packageName.endsWith(".benchmark"))
         layout(390, 1f, true)
-        ui.onNodeWithText("Frieren").performClick()
+        searchFor("Frieren")
         fun navigate() {
             ui.onNodeWithText(title).performClick()
             ui.onNodeWithContentDescription("Back").performClick()
@@ -392,7 +417,7 @@ class InterfaceTest {
     @Test fun browseAndSave() {
         layout(390, 1f, true)
         snapshot("home")
-        ui.onNodeWithText("Frieren").performClick()
+        searchFor("Frieren")
         ui.onNodeWithText(title).performClick()
         snapshot("series")
         ui.onNodeWithContentDescription("Save series").performClick()
@@ -404,7 +429,7 @@ class InterfaceTest {
         ui.onNodeWithContentDescription("Search catalog").performClick()
         ui.onNodeWithText("No matches. Try a different title.").assertExists()
         ui.onNodeWithContentDescription("Clear search").performClick()
-        ui.onNodeWithText("FEATURED SEARCH").assertExists()
+        ui.onNodeWithText("Search anime").assertExists()
     }
 
     private fun layout(width: Int, scale: Float, dark: Boolean) {
@@ -437,7 +462,7 @@ class InterfaceTest {
     @Test fun largerType() {
         layout(320, 2f, false)
         snapshot("large")
-        ui.onNodeWithText("Frieren").performClick()
+        searchFor("Frieren")
         ui.onNodeWithText(title).performClick()
         ui.onNodeWithContentDescription("Save series").assertIsDisplayed()
         ui.onNodeWithContentDescription("Back").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
@@ -446,7 +471,7 @@ class InterfaceTest {
 
     @Test fun expanded() {
         layout(900, 1f, false)
-        ui.onNodeWithText("Frieren").performClick()
+        searchFor("Frieren")
         ui.onNodeWithText(title).performClick()
         ui.onNodeWithText("Discover").assertIsDisplayed()
         ui.onNodeWithContentDescription("Save series").assertIsDisplayed()
