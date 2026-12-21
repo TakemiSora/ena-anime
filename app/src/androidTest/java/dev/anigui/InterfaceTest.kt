@@ -292,6 +292,45 @@ class InterfaceTest {
         ui.onNodeWithText("Open a series to see it here.").assertExists()
     }
 
+    @Test fun navigationFrames() {
+        val registry = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        org.junit.Assume.assumeTrue(ui.activity.packageName.endsWith(".benchmark"))
+        layout(390, 1f, true)
+        ui.onNodeWithText("Frieren").performClick()
+        fun navigate() {
+            ui.onNodeWithText(title).performClick()
+            ui.onNodeWithContentDescription("Back").performClick()
+            ui.waitForIdle()
+        }
+        repeat(2) { navigate() }
+        val window = ui.activity.window
+        val thread = android.os.HandlerThread("frame-metrics").apply { start() }
+        val times = java.util.concurrent.ConcurrentLinkedQueue<Long>()
+        val missed = java.util.concurrent.atomic.AtomicInteger()
+        val listener = android.view.Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+            val duration = metrics.getMetric(android.view.FrameMetrics.TOTAL_DURATION)
+            if (duration > 0) {
+                times.add(duration)
+                if (android.os.Build.VERSION.SDK_INT >= 31 &&
+                    duration > metrics.getMetric(android.view.FrameMetrics.DEADLINE)) missed.incrementAndGet()
+            }
+        }
+        try {
+            ui.runOnIdle { window.addOnFrameMetricsAvailableListener(listener, android.os.Handler(thread.looper)) }
+            repeat(6) { navigate() }
+        } finally {
+            ui.runOnIdle { window.removeOnFrameMetricsAvailableListener(listener) }
+            thread.quitSafely()
+            thread.join()
+        }
+        val sorted = times.sorted()
+        check(sorted.isNotEmpty())
+        fun ms(percent: Int) = sorted[(sorted.size - 1) * percent / 100] / 1e6
+        registry.sendStatus(0, android.os.Bundle().apply {
+            putString("stream", "frames=${sorted.size} p50=${ms(50)} p95=${ms(95)} missed=$missed pssKiB=${android.os.Debug.getPss()}")
+        })
+    }
+
     @Test fun browseAndSave() {
         layout(390, 1f, true)
         snapshot("home")

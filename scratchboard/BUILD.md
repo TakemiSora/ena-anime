@@ -91,3 +91,25 @@ Debug APK SHA-256 `121667658088c997849bd8471139f4491f306933f7f4f623e339633c8a09e
 The latest UI suite passed 13 tests, including live playback. It entered and exited fullscreen, selected an advertised resolution, toggled subtitles, changed from Dub to Sub, and returned to the selected episode. Playback ran muted. Unit tests include provider scoped caption parsing. The currently tested Frieren stream exposed caption entries through its provider data and Media3 exposed its video quality tracks.
 
 Debug APK SHA-256 `1863e2ccb10c016a49b05fd0bceb8589600a657c2b4ba448d626bac2f3677478`
+
+## Phase 5A
+
+Use the separate non-debuggable benchmark variant with debug signing and ART speed compilation. This measurement excludes R8. The offline environment lacked lint-gradle 31.9.2, so the local benchmark command skips lint. Run release lint separately before delivery.
+
+```sh
+source android-env.sh
+./gradlew --offline -PuiTests -PmeasureFrames :app:packageBenchmark :app:assembleBenchmarkAndroidTest -x :app:lintVitalBenchmark
+adb -s "$ANDROID_SERIAL" install -r app/build/outputs/apk/benchmark/app-benchmark.apk
+adb -s "$ANDROID_SERIAL" install -r app/build/outputs/apk/androidTest/benchmark/app-benchmark-androidTest.apk
+adb -s "$ANDROID_SERIAL" shell cmd package compile -m speed -f dev.anigui.benchmark
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e class dev.anigui.InterfaceTest#navigationFrames dev.anigui.benchmark.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Set ANDROID_SERIAL to the test device and repeat the final command three times. On the Edge 50 Fusion each run warmed up twice and measured six round trips between local search results and details at 390 dp.
+
+| Artwork | Frames | Missed deadlines | Median of p50 (ms) | Median of p95 (ms) | Median final PSS (KiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original | 763 | 22 | 7.36 | 9.79 | 128658 |
+| Batched | 758 | 23 | 6.77 | 8.99 | 124670 |
+
+Window FrameMetrics measures frame duration. These runs do not establish the display refresh rate or sustained playback performance. PSS includes instrumentation and varies between launches. The browse and save test also passed on the updated benchmark build.

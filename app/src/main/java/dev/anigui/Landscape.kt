@@ -5,8 +5,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.runtime.remember
 import kotlin.math.*
+import androidx.compose.ui.graphics.drawscope.scale
 
 private val skies = listOf(
     listOf(0xFF6253AF, 0xFFE996B7, 0xFFFFC488, 0xFF714C90, 0xFF28244E),
@@ -18,6 +19,22 @@ private val skies = listOf(
 
 @Composable
 internal fun Landscape(index: Int, modifier: Modifier, banner: Boolean = false) {
+    // Shared artwork changes bounds every frame. Scale the same geometry with the canvas.
+    val ridges = remember(index) {
+        Array(4) { layer ->
+            Path().apply {
+                moveTo(0f, 1f)
+                for (i in 0..80) {
+                    val t = i / 80f
+                    val y = .49f + layer*.107f + sin(10*t+layer*2+index)*.078f +
+                        sin(22*t+layer)*.032f + sin(80*t)*.012f
+                    lineTo(t, y)
+                }
+                lineTo(1f, 1f)
+                close()
+            }
+        }
+    }
     Canvas(modifier) {
         val colors = skies[index % skies.size]
         val w = size.width
@@ -35,38 +52,29 @@ internal fun Landscape(index: Int, modifier: Modifier, banner: Boolean = false) 
             val y = h * (.21f + (i * 13 % 25) / 100f)
             drawLine(Color.White.copy(.4f), Offset(x, y), Offset(x+w*.15f, y), h*.009f, StrokeCap.Round)
         }
-        for (layer in 0..3) {
-            val ridge = Path().apply {
-                moveTo(0f,h)
-                for (i in 0..80) {
-                    val t = i / 80f
-                    val y = .49f + layer*.107f + sin(10*t+layer*2+index)*.078f +
-                        sin(22*t+layer)*.032f + sin(80*t)*.012f
-                    lineTo(t*w, y*h)
-                }
-                lineTo(w,h)
-                close()
+        scale(w, h, Offset.Zero) {
+            ridges.forEachIndexed { layer, ridge ->
+                drawPath(ridge, lerp(colors[3], colors[4], layer / 3f).copy(if (layer == 0) .54f else 1f))
             }
-            drawPath(ridge, lerp(colors[3], colors[4], layer / 3f).copy(if (layer == 0) .54f else 1f))
         }
+        val forest = Path()
         for (i in 0..26) {
-            val t = i/26f
-            val height = h*(.12f + abs(t-.54f)*.52f + (i*13%9)*.015f)
-            pine(t*w,h,height,colors[4])
+            val t = i / 26f
+            val height = h * (.12f + abs(t - .54f) * .52f + (i * 13 % 9) * .015f)
+            forest.pine(t * w, h, height)
         }
+        drawPath(forest, colors[4])
         if (banner) drawRect(Brush.horizontalGradient(listOf(Color(0xCC191533), Color(0x81191533), Color.Transparent)))
     }
 }
 
-private fun DrawScope.pine(x: Float, y: Float, height: Float, ink: Color) {
+private fun Path.pine(x: Float, y: Float, height: Float) {
     repeat(5) { i ->
-        val top = y-height+i*height*.145f
-        val half = height*(.07f+i*.024f)
-        drawPath(Path().apply {
-            moveTo(x,top)
-            lineTo(x-half,top+height*.42f)
-            lineTo(x+half,top+height*.42f)
-            close()
-        }, ink)
+        val top = y - height + i * height * .145f
+        val half = height * (.07f + i * .024f)
+        moveTo(x, top)
+        lineTo(x - half, top + height * .42f)
+        lineTo(x + half, top + height * .42f)
+        close()
     }
 }

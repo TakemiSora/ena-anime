@@ -53,6 +53,6 @@ Preferences DataStore keeps favorites, the last 20 distinct opened series, dynam
 
 ## 5. Delivery
 
-- 5A. Measure frame pacing on optimized builds and address animation performance and memory use.
+- 5A measured. Reused mountain geometry and batched tree drawing. Frame duration and sampled memory improved. Missed deadlines stayed near 3%. See [benchmark results](BUILD.md#phase-5a).
 - 5B. Test accessibility, reduced motion, resizing, rotation, offline recovery and regressions.
 - 5C. Finish release polish, packaging and documentation. Downloads are outside the initial release.
