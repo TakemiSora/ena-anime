@@ -85,3 +85,9 @@ adb -s "${ANDROID_SERIAL:?}" shell am instrument -w -e liveSearch true -e livePl
 All 13 tests passed. The live test checks first-frame rendering, elapsed time, pause, forward seek, resume controls and return to the selected episode and mode. A separate fixture checks retry and exit on lookup failure. Actual audio and subtitle content were not verified.
 
 Debug APK SHA-256 `121667658088c997849bd8471139f4491f306933f7f4f623e339633c8a09e7e3`
+
+## Phase 4B
+
+The latest UI suite passed 13 tests, including live playback. It entered and exited fullscreen, selected an advertised resolution, toggled subtitles, changed from Dub to Sub, and returned to the selected episode. Playback ran muted. Unit tests include provider scoped caption parsing. The currently tested Frieren stream exposed caption entries through its provider data and Media3 exposed its video quality tracks.
+
+Debug APK SHA-256 `1863e2ccb10c016a49b05fd0bceb8589600a657c2b4ba448d626bac2f3677478`

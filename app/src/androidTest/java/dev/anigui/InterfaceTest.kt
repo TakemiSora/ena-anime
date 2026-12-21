@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import java.io.File
 import org.junit.Rule
@@ -83,6 +84,21 @@ class InterfaceTest {
         ui.onNodeWithTag("video-frame").assertIsDisplayed()
         ui.onNodeWithText("Pause").performClick()
         ui.onNodeWithText("Play").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Fullscreen").performClick()
+        ui.onNodeWithContentDescription("Exit fullscreen").performClick()
+        ui.onNodeWithContentDescription("Playback settings").performClick()
+        ui.onNodeWithText("Quality").assertExists()
+        ui.onNodeWithText("Player volume · 0%").assertExists()
+        ui.onNodeWithText("Auto").performScrollTo().assertIsSelected()
+        val quality = hasText("p", substring = true) and isSelectable() and
+            SemanticsMatcher("resolution") {
+                it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)
+                    ?.any { text -> text.text.matches(Regex("[0-9]+p")) } == true
+            }
+        ui.onAllNodes(quality)[0].performScrollTo().performClick().assertIsSelected()
+        ui.onNodeWithText("Auto").performScrollTo().performClick()
+        ui.onNodeWithText("Off").performScrollTo().assertIsSelected()
+        ui.onNodeWithText("Done").performClick()
         ui.onNodeWithText("+10 s").performClick()
         ui.waitUntil(10000) {
             ui.onAllNodes(hasTestTag("elapsed") and hasText("0:1", substring = true)).fetchSemanticsNodes().isNotEmpty()
@@ -90,8 +106,16 @@ class InterfaceTest {
         ui.onNodeWithText("−10 s").performClick()
         ui.onNodeWithText("Play").performClick()
         waitForLabel("Pause")
+        ui.onNodeWithContentDescription("Playback settings").performClick()
+        ui.onNode(hasText("Sub") and hasAnyAncestor(isDialog())).performClick()
+        waitForLabel("Ep. 1  ·  Sub")
+        ui.waitUntil(60000) { ui.onAllNodesWithTag("video-frame").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithContentDescription("Playback settings").performClick()
+        ui.onNodeWithText("Off").performScrollTo().assertIsNotSelected()
+        ui.onNodeWithText("Off").performClick().assertIsSelected()
+        ui.onNodeWithText("Done").performClick()
         ui.onNodeWithContentDescription("Back to episodes").performClick()
-        ui.onNodeWithText("Dub").assertIsSelected()
+        ui.onNodeWithText("Sub").assertIsSelected()
         ui.onNodeWithText("Play episode 1").assertIsEnabled()
     }
 

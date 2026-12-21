@@ -1,6 +1,15 @@
 package dev.anigui
 
 import android.view.SurfaceView
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.text.CueGroup
+import androidx.media3.ui.SubtitleView
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -8,6 +17,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -33,16 +43,28 @@ import kotlinx.coroutines.delay
 internal fun PlayerScreen(
     selection: Selection, mode: AudioMode, episodes: Episodes, muted: Boolean, close: () -> Unit
 ) {
-    Dialog(onDismissRequest = close, properties = DialogProperties(
+    var fullscreen by rememberSaveable { mutableStateOf(false) }
+    Dialog(onDismissRequest = { if (fullscreen) fullscreen = false else close() }, properties = DialogProperties(
         dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false
     )) {
-        var sources by remember { mutableStateOf(emptyList<Source>()) }
-        var attempt by remember { mutableIntStateOf(0) }
+        val window = (LocalView.current.parent as DialogWindowProvider).window
+        DisposableEffect(window, fullscreen) {
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            val bars = WindowInsetsCompat.Type.systemBars()
+            if (fullscreen) {
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(bars)
+            }
+            onDispose { if (fullscreen) controller.show(bars) }
+        }
+        var volume by rememberSaveable { mutableFloatStateOf(if (muted) 0f else 1f) }
+        var sources by remember(mode) { mutableStateOf(emptyList<Source>()) }
+        var attempt by remember(mode) { mutableIntStateOf(0) }
         var retry by remember { mutableIntStateOf(0) }
-        var error by remember { mutableStateOf<String?>(null) }
+        var error by remember(mode) { mutableStateOf<String?>(null) }
         var position by rememberSaveable { mutableLongStateOf(0L) }
         var play by rememberSaveable { mutableStateOf(true) }
-        LaunchedEffect(retry) {
+        LaunchedEffect(retry, mode) {
             try {
                 sources = episodes.resolve(selection, mode)
                 if (sources.isEmpty()) error = "No ${mode.label} stream is available for this episode."
@@ -51,8 +73,8 @@ internal fun PlayerScreen(
             }
         }
         Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Color.White) {
-            Column(Modifier.safeDrawingPadding()) {
-                Row(Modifier.fillMaxWidth().padding(end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(if (fullscreen) Modifier else Modifier.safeDrawingPadding()) {
+                if (!fullscreen) Row(Modifier.fillMaxWidth().padding(end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to episodes") }
                     Text(selection.show.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("Ep. ${selection.number}  ·  ${mode.label}", style = MaterialTheme.typography.labelLarge)
@@ -73,7 +95,9 @@ internal fun PlayerScreen(
                         CircularProgressIndicator(color = Color.White)
                     }
                     else -> key(source) {
-                        Stream(source, muted, position, play, { offset, playing ->
+                        Stream(source, muted, position, play, fullscreen, { fullscreen = !fullscreen },
+                            volume, { volume = it }, episodes.state.value?.modes.orEmpty(), episodes::language,
+                            { offset, playing ->
                             position = offset
                             play = playing
                         }) {
@@ -91,10 +115,16 @@ internal fun PlayerScreen(
 @Composable
 private fun Stream(
     source: Source, muted: Boolean, start: Long, autoplay: Boolean,
+    fullscreen: Boolean, toggleFullscreen: () -> Unit, volume: Float, setVolume: (Float) -> Unit,
+    modes: Set<AudioMode>, changeMode: (AudioMode) -> Unit,
     progress: (Long, Boolean) -> Unit, failed: () -> Unit
 ) {
     val context = LocalContext.current
     val view = remember { SurfaceView(context) }
+    val subtitles = remember { SubtitleView(context) }
+    var tracks by remember { mutableStateOf(Tracks.EMPTY) }
+    var options by remember { mutableStateOf(false) }
+    var controls by remember(fullscreen) { mutableStateOf(!fullscreen) }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var ratio by remember { mutableFloatStateOf(16f / 9f) }
     var firstFrame by remember { mutableStateOf(false) }
@@ -114,11 +144,17 @@ private fun Stream(
             .setAudioAttributes(AudioAttributes.DEFAULT, !muted)
             .setHandleAudioBecomingNoisy(true)
             .build()
-        if (muted) engine.volume = 0f
+        engine.volume = volume
+        engine.trackSelectionParameters = engine.trackSelectionParameters.buildUpon()
+            .setPreferredTextLanguage("en")
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, source.mode == AudioMode.DUB)
+            .build()
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(size: VideoSize) {
                 if (size.height > 0 && size.width > 0) ratio = size.width * size.pixelWidthHeightRatio / size.height
             }
+            override fun onTracksChanged(current: Tracks) { tracks = current }
+            override fun onCues(group: CueGroup) { subtitles.setCues(group.cues) }
             override fun onRenderedFirstFrame() { firstFrame = true }
             override fun onEvents(player: Player, events: Player.Events) {
                 buffering = player.playbackState == Player.STATE_BUFFERING
@@ -138,6 +174,7 @@ private fun Stream(
         onStopOrDispose {
             position = engine.currentPosition.coerceAtLeast(0L)
             player = null
+            subtitles.setCues(emptyList())
             engine.removeListener(listener)
             view.keepScreenOn = false
             engine.clearVideoSurfaceView(view)
@@ -152,14 +189,39 @@ private fun Stream(
             delay(300)
         }
     }
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            AndroidView({ view }, Modifier.aspectRatio(ratio).testTag(if (firstFrame) "video-frame" else "video"))
+    if (options) player?.let { engine ->
+        TrackOptions(engine, tracks, source.mode, modes, { selected ->
+            progress(engine.currentPosition.coerceAtLeast(0L), engine.playWhenReady)
+            changeMode(selected)
+        }, { options = false }, setVolume)
+    }
+    LaunchedEffect(fullscreen, controls, playing, options, drag, ended) {
+        if (fullscreen && controls && playing && !options && drag == null && !ended) {
+            delay(4000)
+            controls = false
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val overlay = fullscreen || maxHeight < 320.dp
+        val panel = remember { mutableStateOf(0.dp) }
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        Box(Modifier.fillMaxSize().padding(bottom = if (overlay) 0.dp else panel.value)
+            .clickable(enabled = fullscreen, onClickLabel = "Toggle controls") { controls = !controls },
+            contentAlignment = Alignment.Center) {
+            Box(Modifier.aspectRatio(ratio)) {
+                AndroidView({ view }, Modifier.matchParentSize().testTag(if (firstFrame) "video-frame" else "video"))
+                AndroidView({ subtitles }, Modifier.matchParentSize())
+            }
             if (buffering) CircularProgressIndicator(color = Color.White)
         }
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.extraLarge) {
+        if (!fullscreen || controls || ended || !playing) Surface(
+            modifier = Modifier.align(Alignment.BottomCenter).then(if (fullscreen) Modifier.safeDrawingPadding() else Modifier)
+                .onSizeChanged { size -> panel.value = with(density) { size.height.toDp() } },
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (overlay) .92f else 1f),
+            shape = MaterialTheme.shapes.extraLarge) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton({ options = true }) { Icon(Icons.Default.Settings, "Playback settings") }
                     Text(clockTime(drag?.toLong() ?: position), style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.testTag("elapsed"))
                     Slider(value = drag ?: position.toFloat(), onValueChange = { drag = it },
@@ -170,6 +232,10 @@ private fun Stream(
                             drag = null
                         })
                     Text(if (duration > 0) clockTime(duration) else "--:--", style = MaterialTheme.typography.labelMedium)
+                    IconButton(toggleFullscreen) {
+                        Icon(androidx.compose.ui.res.painterResource(if (fullscreen) R.drawable.exit_fullscreen else R.drawable.fullscreen),
+                            if (fullscreen) "Exit fullscreen" else "Fullscreen")
+                    }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically) {

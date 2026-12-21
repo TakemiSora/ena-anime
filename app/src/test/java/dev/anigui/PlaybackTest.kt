@@ -15,6 +15,19 @@ class PlaybackTest {
         assertFalse(sources.last().hls)
     }
 
+    @Test fun captionsStayWithTheirProvider() {
+        val page = """c[0]={language:"fr",file:"https://b.example/fr.srt"};
+            tracks:[{track:"ssub",providers:[
+            {provider:"A",servers:[{server:"a",streams:[{url:"https://a.example/v"}]}],subtitles:[{language:"en",label:"English",file:"https://a.example/en.vtt"},{language:"bad",file:"file:///bad"}]},
+            {provider:"B",servers:[{server:"b",streams:[{url:"https://b.example/v"}]}],subtitles:c}
+            ]}],config:{}"""
+        val sources = parseSources(page)
+        assertEquals(2, sources.size)
+        assertEquals("English", sources.first().captions.single().label)
+        assertEquals("fr", sources.last().captions.single().language)
+        assertEquals("application/x-subrip", sources.last().captions.single().mime)
+    }
+
     @Test fun retryStaysInSelectedModeAndStopsAtSuccess() {
         val sources = listOf(AudioMode.SUB, AudioMode.DUB, AudioMode.SUB, AudioMode.SUB)
             .mapIndexed { i, mode -> Source(mode, "https://s$i.example/video", true, emptyMap()) }
