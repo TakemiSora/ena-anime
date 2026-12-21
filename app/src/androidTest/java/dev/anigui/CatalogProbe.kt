@@ -3,11 +3,14 @@ package dev.anigui
 import android.app.Activity
 import android.app.Instrumentation
 import android.os.Bundle
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 
 class CatalogProbe : Instrumentation() {
+    private var offline = false
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        offline = arguments?.getString("offline") == "true"
         if (arguments?.getString("live") == "true") start()
         else finish(Activity.RESULT_CANCELED, Bundle())
     }
@@ -22,6 +25,35 @@ class CatalogProbe : Instrumentation() {
                 val show = shows.single { it.aniListId == 154587 }
                 check(show.title.contains("Frieren", ignoreCase = true))
                 result.putBoolean("verifiedId", true)
+                if (offline) {
+                    val root = java.io.File(targetContext.cacheDir, "offline-check")
+                    root.deleteRecursively()
+                    try {
+                        val episodes = Episodes(this, api::watch)
+                        val selection = Selection(show, "1")
+                        val menu = inspectTracks(episodes, selection, AudioMode.SUB)
+                        val quality = menu.quality.keys.minByOrNull { it.removeSuffix("p").toIntOrNull() ?: Int.MAX_VALUE }.orEmpty()
+                        val subtitle = (menu.subtitles.keys + menu.captions.keys).firstOrNull {
+                            it.contains("English", true) && !it.contains("forced", true)
+                        }.orEmpty()
+                        result.putString("quality", quality)
+                        result.putString("subtitle", subtitle)
+                        val downloads = Downloads(root)
+                        downloads.enqueue(selection, AudioMode.SUB, episodes, DownloadPick(quality, menu.audio.keys.firstOrNull().orEmpty(), subtitle))
+                        val item = withTimeout(1200000) { downloads.items.first { it.firstOrNull()?.active == false }.first() }
+                        result.putString("download", item.status)
+                        check(item.source != null)
+                        val restored = withTimeout(5000) { Downloads(root).items.first { it.isNotEmpty() }.first() }
+                        result.putLong("bytes", restored.bytes)
+                        check(restored.selection.show.title == show.title)
+                        val playback = checkPlayer(checkNotNull(restored.source), restored)
+                        result.putString("cacheOnly", playback)
+                        check(playback == "framesDecoded")
+                    } finally {
+                        root.deleteRecursively()
+                    }
+                    return@runBlocking
+                }
                 val page = api.watch(Selection(show, "1"))
                 val episodes = parseEpisodes(show, page)
                 result.putInt("episodes", episodes.size)

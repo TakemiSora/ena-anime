@@ -1,6 +1,12 @@
 package dev.anigui
 
 import android.text.format.Formatter
+import androidx.compose.foundation.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material.icons.Icons
@@ -25,9 +31,19 @@ internal fun DownloadButton(state: EpisodeState, episodes: Episodes, open: () ->
     val mode = state.selectedMode
     val selection = state.number?.let { Selection(state.show, it) }
     val item = if (mode == null || selection == null) null else rows.find { it.matches(selection, mode) }
+    var picker by remember(selection, mode) { mutableStateOf(false) }
+    val request = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+    if (picker && mode != null && selection != null) {
+        DownloadPicker(selection, mode, state.modes, episodes, { picker = false }) { selected, pick ->
+            if (android.os.Build.VERSION.SDK_INT >= 33) request.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            library.enqueue(selection, selected, episodes, pick)
+            picker = false
+            open()
+        }
+    }
     FilledTonalIconButton({
-        if (item == null && mode != null && selection != null) library.enqueue(selection, mode, episodes)
-        open()
+        if (item == null) picker = true else open()
     }, Modifier.size(56.dp), enabled = mode != null && selection != null) {
         when {
             item?.source != null -> Icon(Icons.Default.Check, "Open downloaded episode")
@@ -38,7 +54,7 @@ internal fun DownloadButton(state: EpisodeState, episodes: Episodes, open: () ->
 }
 
 @Composable
-internal fun DownloadLibrary(episodes: Episodes, close: () -> Unit, play: (OfflineEpisode) -> Unit) {
+internal fun DownloadLibrary(episodes: Episodes, positions: Map<String, Long>, close: () -> Unit, play: (OfflineEpisode) -> Unit) {
     val library = downloads()
     val rows by library.items.collectAsStateWithLifecycle()
     val free by library.free.collectAsStateWithLifecycle()
@@ -46,23 +62,31 @@ internal fun DownloadLibrary(episodes: Episodes, close: () -> Unit, play: (Offli
     fun size(bytes: Long) = Formatter.formatShortFileSize(context, bytes)
     var remove by remember { mutableStateOf(emptyList<OfflineEpisode>()) }
     LaunchedEffect(Unit) { library.refresh() }
-    Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    var series by rememberSaveable { mutableStateOf<String?>(null) }
+    val groups = rows.groupBy { it.selection.show.key }
+    val current = groups[series].orEmpty().sortedBy { it.selection.number.toDoubleOrNull() ?: Double.MAX_VALUE }
+    val ready = current.filter { it.source != null }
+    val numbers = ready.map { it.selection.number }.distinct()
+    var number by rememberSaveable(series) { mutableStateOf<String?>(null) }
+    val selected = number?.takeIf { it in numbers } ?: numbers.firstOrNull()
+    val back: () -> Unit = { if (current.isEmpty()) close() else series = null }
+    LaunchedEffect(current.isEmpty()) { if (current.isEmpty()) series = null }
+    Dialog(back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             LazyColumn(Modifier.safeDrawingPadding().widthIn(max = 680.dp),
                 contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                        Text("Downloads", style = MaterialTheme.typography.headlineMedium)
+                        IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                        Text(if (current.isEmpty()) "Downloads" else "Offline episodes", style = MaterialTheme.typography.headlineMedium)
                     }
                 }
-                item {
+                if (current.isEmpty()) item {
                     Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                         Column(Modifier.padding(20.dp)) {
                             Text("${size(rows.sumOf { it.bytes })} used", style = MaterialTheme.typography.headlineSmall)
                             Text("${size(free)} available on device")
-                            Text("Saved in ani-gui · HLS prefers 720p", style = MaterialTheme.typography.bodySmall)
                             if (rows.any { it.source != null }) TextButton({ remove = rows.filter { it.source != null } }) {
                                 Text("Delete all completed downloads")
                             }
@@ -73,10 +97,46 @@ internal fun DownloadLibrary(episodes: Episodes, close: () -> Unit, play: (Offli
                     Text("Tap the download arrow next to Play on an episode to watch it offline.",
                         Modifier.padding(16.dp))
                 }
-                items(rows, key = { it.dir.name }) { item ->
+                if (current.isEmpty()) items(groups.values.toList(), key = { it.first().selection.show.key }) { group ->
+                    val first = group.first()
+                    val show = first.selection.show
+                    Card(onClick = { series = show.key }, modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OfflineArt(first, false, Modifier.size(72.dp, 98.dp).clip(MaterialTheme.shapes.medium))
+                            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                                Text(show.title, style = MaterialTheme.typography.titleMedium)
+                                Text("${group.count { it.source != null }} ready · ${size(group.sumOf { it.bytes })}")
+                                group.firstOrNull { it.active || it.source == null }?.let {
+                                    Text(it.status + (it.percent?.let { p -> " · $p%" } ?: ""))
+                                }
+                            }
+                        }
+                    }
+                }
+                if (current.isNotEmpty()) item {
+                    val show = current.first().selection.show
+                    OfflineArt(current.first(), true, Modifier.fillMaxWidth().height(178.dp).clip(MaterialTheme.shapes.extraLarge))
+                    Text(show.title, Modifier.padding(top = 14.dp), style = MaterialTheme.typography.headlineMedium)
+                    if (show.metadata.isNotBlank()) Text(show.metadata)
+                    if (selected != null) {
+                        ready.filter { it.selection.number == selected }.forEach { episode ->
+                            val ms = positions["${show.key}/$selected"] ?: 0L
+                            Button({ play(episode) }, Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                                Text(if (ms > 0) "Resume $selected · ${episode.mode.label} · ${clockTime(ms)}"
+                                    else "Play episode $selected · ${episode.mode.label}")
+                            }
+                        }
+                        EpisodeCalendar(EpisodeState(show, numbers, selected, loading = false), positions) { number = it }
+                    }
+                    Text("Manage episodes · ${size(current.sumOf { it.bytes })}", Modifier.padding(top = 16.dp),
+                        style = MaterialTheme.typography.titleMedium)
+                }
+                items(current, key = { it.dir.name }) { item ->
                     Card(Modifier.fillMaxWidth().animateItem(), shape = MaterialTheme.shapes.large) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(item.selection.show.title, style = MaterialTheme.typography.titleMedium)
+                            val labels = listOf(item.pick.quality, item.pick.audio, item.pick.subtitle).filter { it.isNotBlank() }
+                            if (labels.isNotEmpty()) Text(labels.joinToString(" · "))
                             Text("Episode ${item.selection.number} · ${item.mode.label} · ${size(item.bytes)}")
                             if (item.active) {
                                 val pct = item.percent
@@ -106,4 +166,65 @@ internal fun DownloadLibrary(episodes: Episodes, close: () -> Unit, play: (Offli
             }) { Text("Delete") } },
             dismissButton = { TextButton({ remove = emptyList() }) { Text("Keep") } })
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DownloadPicker(selection: Selection, initial: AudioMode, modes: Set<AudioMode>,
+    episodes: Episodes, close: () -> Unit, start: (AudioMode, DownloadPick) -> Unit) {
+    var mode by remember { mutableStateOf(initial) }
+    var retry by remember { mutableIntStateOf(0) }
+    var tracks by remember(mode, retry) { mutableStateOf<MenuTracks?>(null) }
+    var error by remember(mode, retry) { mutableStateOf(false) }
+    var pick by remember(mode, retry) { mutableStateOf(DownloadPick()) }
+    LaunchedEffect(mode, retry) {
+        try { tracks = inspectTracks(episodes, selection, mode) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { error = true }
+    }
+    AlertDialog(close, title = { Text("Download episode ${selection.number}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    modes.forEach { m -> FilterChip(mode == m, { mode = m }, { Text(m.label) }) }
+                }
+                if (error) TextButton({ retry++ }) { Text("Couldn't load tracks. Retry") }
+                else if (tracks == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                tracks?.let { menu ->
+                    @Composable fun options(title: String, labels: List<String>, value: String, select: (String) -> Unit) {
+                        Text(title, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            labels.distinct().forEach { label ->
+                                FilterChip(value == label, { select(label) },
+                                    { Text(label.ifBlank { if (title == "Quality") "Auto" else "All available" }) })
+                            }
+                        }
+                    }
+                    options("Quality", listOf("") + menu.quality.keys, pick.quality) { pick = pick.copy(quality = it) }
+                    if (menu.audio.isNotEmpty()) options("Audio track", listOf("") + menu.audio.keys, pick.audio) {
+                        pick = pick.copy(audio = it)
+                    }
+                    options("Subtitles", listOf("", "Off") + menu.subtitles.keys + menu.captions.keys,
+                        pick.subtitle) { pick = pick.copy(subtitle = it) }
+                }
+            }
+        },
+        confirmButton = { Button({ start(mode, pick) }, enabled = tracks != null) { Text("Download") } },
+        dismissButton = { TextButton(close) { Text("Cancel") } })
+}
+
+@Composable
+private fun OfflineArt(item: OfflineEpisode, wide: Boolean, modifier: Modifier) {
+    val bitmap by produceState<android.graphics.Bitmap?>(null, item.dir, wide, item.status) {
+        value = withContext(Dispatchers.IO) {
+            val files = if (wide) listOf("banner", "cover") else listOf("cover", "banner")
+            files.map { java.io.File(item.dir, it) }.firstNotNullOfOrNull {
+                if (it.isFile) android.graphics.BitmapFactory.decodeFile(it.path) else null
+            }
+        }
+    }
+    val art = bitmap
+    if (art == null) Box(modifier.background(MaterialTheme.colorScheme.secondaryContainer),
+        contentAlignment = Alignment.Center) { Icon(Icons.Default.PlayArrow, null) }
+    else Image(art.asImageBitmap(), null, modifier, contentScale = androidx.compose.ui.layout.ContentScale.Crop)
 }

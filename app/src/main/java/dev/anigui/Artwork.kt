@@ -37,7 +37,7 @@ private val cache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
 }
 private val downloads = Semaphore(3)
 
-private suspend fun loadArt(url: String, width: Int): Bitmap? = withContext(Dispatchers.IO) {
+internal suspend fun loadArt(url: String, width: Int): Bitmap? = withContext(Dispatchers.IO) {
     val key = "$width:$url"
     cache.get(key)?.let { return@withContext it }
     downloads.withPermit {

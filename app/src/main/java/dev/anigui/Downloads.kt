@@ -21,7 +21,7 @@ import java.util.UUID
 internal data class OfflineEpisode(
     val dir: File, val selection: Selection, val mode: AudioMode,
     val status: String = "Queued", val bytes: Long = 0, val percent: Int? = null,
-    val source: Source? = null, val keys: List<StreamKey> = emptyList()
+    val source: Source? = null, val keys: List<StreamKey> = emptyList(), val pick: DownloadPick = DownloadPick()
 ) {
     val media get() = File(dir, "media")
     val active get() = status in listOf("Queued", "Connecting", "Downloading")
@@ -31,6 +31,11 @@ internal data class OfflineEpisode(
     fun store() {
         val json = JSONObject().put("id", selection.show.key).put("title", selection.show.title)
             .put("number", selection.number).put("mode", mode.name)
+        with(selection.show) {
+            json.put("format", format).put("year", year).put("count", episodeCount)
+                .put("cover", cover).put("banner", banner).put("aniId", aniListId)
+        }
+        json.put("quality", pick.quality).put("audio", pick.audio).put("sub", pick.subtitle)
         source?.let { video ->
             json.put("uri", video.address).put("hls", video.hls)
                 .put("keys", JSONArray(keys.map { "${it.groupIndex}/${it.streamIndex}" }))
@@ -46,9 +51,13 @@ internal data class OfflineEpisode(
 
 private fun readEpisode(dir: File): OfflineEpisode {
     val json = JSONObject(File(dir, "episode").readText())
-    val selection = Selection(Show(json.getString("id"), null, json.getString("title")), json.getString("number"))
+    val selection = Selection(Show(json.getString("id"), json.optInt("aniId").takeIf { it > 0 },
+        json.getString("title"), json.optString("format").ifBlank { null }, json.optInt("year").takeIf { it > 0 },
+        json.optInt("count").takeIf { it > 0 }, json.optString("cover").ifBlank { null },
+        json.optString("banner").ifBlank { null }), json.getString("number"))
     val mode = AudioMode.valueOf(json.getString("mode"))
-    val item = OfflineEpisode(dir, selection, mode, "Interrupted", dir.walk().filter { it.isFile }.sumOf { it.length() })
+    val item = OfflineEpisode(dir, selection, mode, "Interrupted", dir.walk().filter { it.isFile }.sumOf { it.length() },
+        pick = DownloadPick(json.optString("quality"), json.optString("audio"), json.optString("sub")))
     if (!json.has("uri") || !item.media.isDirectory) return item
     val captions = json.getJSONArray("captions")
     val keys = json.getJSONArray("keys")
@@ -65,7 +74,7 @@ private fun readEpisode(dir: File): OfflineEpisode {
 private const val RESERVE = 150L * 1024 * 1024
 
 // Application lifetime, with one transfer at a time and separate caches for independent deletion.
-internal class Downloads(private val root: File) {
+internal class Downloads(private val root: File, private val notice: (OfflineEpisode, Boolean) -> Unit = { _, _ -> }) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val queue = Semaphore(1)
     private val jobs = mutableMapOf<File, Job>()
@@ -83,13 +92,14 @@ internal class Downloads(private val root: File) {
     fun refresh() { scope.launch { free.value = root.usableSpace } }
 
     private fun publish(item: OfflineEpisode) {
+        notice(item, false)
         rows.update { list -> list.map { if (it.dir == item.dir) item else it } }
         free.value = root.usableSpace
     }
 
     @Synchronized
-    fun enqueue(selection: Selection, mode: AudioMode, episodes: Episodes) {
-        val item = OfflineEpisode(File(root, UUID.randomUUID().toString()), selection, mode)
+    fun enqueue(selection: Selection, mode: AudioMode, episodes: Episodes, pick: DownloadPick = DownloadPick()) {
+        val item = OfflineEpisode(File(root, UUID.randomUUID().toString()), selection, mode, pick = pick)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             loaded.join()
             synchronized(this@Downloads) {
@@ -109,13 +119,14 @@ internal class Downloads(private val root: File) {
         previous?.cancel()
         val job = scope.launch(start = CoroutineStart.LAZY) {
             previous?.join()
+            notice(item, true)
             if (!item.dir.deleteRecursively()) {
                 publish(item.copy(status = "Could not delete", source = null))
                 return@launch
             }
             rows.update { list -> list.filterNot { it.dir == item.dir } }
             free.value = root.usableSpace
-            if (retry != null) enqueue(item.selection, item.mode, retry)
+            if (retry != null) enqueue(item.selection, item.mode, retry, item.pick)
         }
         jobs[item.dir] = job
         job.invokeOnCompletion { synchronized(this) { jobs.remove(item.dir, job) } }
@@ -128,6 +139,14 @@ internal class Downloads(private val root: File) {
             item.store()
             queue.withPermit {
                 publish(item.copy(status = "Connecting"))
+                val show = item.selection.show
+                for ((file, url) in listOf("cover" to show.cover, "banner" to show.banner)) {
+                    if (url?.startsWith("https://") != true) continue
+                    try {
+                        val art = loadArt(url, if (file == "cover") 200 else 960) ?: continue
+                        File(item.dir, file).outputStream().use { art.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, it) }
+                    } catch (_: IOException) { }
+                }
                 for (video in episodes.resolve(item.selection, item.mode)) {
                     currentCoroutineContext().ensureActive()
                     if (root.usableSpace < RESERVE) break
@@ -154,24 +173,30 @@ internal class Downloads(private val root: File) {
     private suspend fun download(item: OfflineEpisode, video: Source): OfflineEpisode {
         val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(video.headers)
         val keys = mutableListOf<StreamKey>()
-        if (video.hls) {
-            val playlist = ParsingLoadable.load(http.createDataSource(), HlsPlaylistParser(),
-                Uri.parse(video.address), C.DATA_TYPE_MANIFEST)
-            if (playlist is HlsMultivariantPlaylist) {
-                val variants = playlist.variants
-                val index = variants.indices.minByOrNull {
-                    val height = variants[it].format.height
-                    if (height in 1..720) 720 - height else 1000 + height
-                } ?: throw IOException()
-                keys += StreamKey(0, 0, index)
-                playlist.audios.indices.forEach { keys += StreamKey(0, 1, it) }
-                playlist.subtitles.indices.forEach { keys += StreamKey(0, 2, it) }
-            }
+        val tracks = video.menuTracks()
+        val pick = item.pick
+        if (!tracks.supports(pick)) throw IOException()
+        if (tracks.quality.isNotEmpty()) {
+            val index = tracks.quality[pick.quality] ?: tracks.quality.minBy { entry ->
+                val height = entry.key.removeSuffix("p").toIntOrNull() ?: 0
+                if (height in 1..720) 720 - height else 1000 + height
+            }.value
+            keys += StreamKey(0, 0, index)
+            val audio = tracks.audio[pick.audio]
+            (audio?.let { listOf(it) } ?: tracks.audio.values).forEach { keys += StreamKey(0, 1, it) }
+            val subs = tracks.subtitles[pick.subtitle]
+            if (subs != null) keys += StreamKey(0, 2, subs)
+            else if (pick.subtitle.isEmpty()) tracks.subtitles.values.forEach { keys += StreamKey(0, 2, it) }
         }
+        val selected = video.withCaptions(when {
+            pick.subtitle.isEmpty() -> video.captions
+            pick.subtitle in tracks.subtitles || pick.subtitle == "Off" -> emptyList()
+            else -> listOfNotNull(tracks.captions[pick.subtitle])
+        })
         val cache = SimpleCache(item.media, NoOpCacheEvictor())
         try {
             val factory = CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(http)
-            val media = video.mediaItem().buildUpon().setStreamKeys(keys).build()
+            val media = selected.mediaItem().buildUpon().setStreamKeys(keys).build()
             val downloader: Downloader = if (video.hls) HlsDownloader(media, factory)
                 else ProgressiveDownloader(media, factory)
             val job = currentCoroutineContext().job
@@ -186,13 +211,13 @@ internal class Downloads(private val root: File) {
             }
             runInterruptible {
                 downloader.download { _, _, pct -> progress(pct.takeIf { it >= 0 }?.toInt()) }
-                for (caption in video.captions) {
+                for (caption in selected.captions) {
                     ProgressiveDownloader(MediaItem.fromUri(caption.url), factory)
                         .download { _, _, _ -> progress(null) }
                 }
             }
             if (cache.cacheSpace <= 0) throw IOException()
-            return item.copy(status = "Ready", bytes = cache.cacheSpace, source = video, keys = keys)
+            return item.copy(status = "Ready", bytes = cache.cacheSpace, source = selected, keys = keys)
         } finally {
             cache.release()
         }

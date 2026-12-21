@@ -13,10 +13,11 @@ class DownloadsTest {
     @get:Rule val temp = TemporaryFolder()
 
     @Test fun restoreOfflineAndRemoveOnlySelectedEpisode() = runBlocking {
-        val selection = Selection(Show("key", 8, "A show"), "2.5")
+        val selection = Selection(Show("key", 8, "A show", "TV", 2026, 12, "cover", "banner"), "2.5")
         val caption = Caption("en", "English", "https://example.org/en", "text/vtt")
         val video = Source(AudioMode.SUB, "https://example.org/video", false, emptyMap(), listOf(caption))
-        val ready = OfflineEpisode(temp.newFolder("ready"), selection, AudioMode.SUB, source = video)
+        val pick = DownloadPick("720p", "Japanese", "English")
+        val ready = OfflineEpisode(temp.newFolder("ready"), selection, AudioMode.SUB, source = video, pick = pick)
         ready.media.mkdirs()
         File(ready.media, "data").writeBytes(ByteArray(256))
         ready.store()
@@ -25,6 +26,8 @@ class DownloadsTest {
         val library = Downloads(temp.root)
         val items = withTimeout(5000) { library.items.first { it.size == 2 } }
         val restored = items.single { it.matches(selection, AudioMode.SUB) }
+        assertEquals(selection, restored.selection)
+        assertEquals(pick, restored.pick)
         assertEquals(video.address, restored.source?.address)
         assertEquals(listOf(caption), restored.source?.captions)
         assertTrue(restored.bytes >= 256)

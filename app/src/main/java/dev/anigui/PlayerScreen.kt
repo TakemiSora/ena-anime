@@ -57,7 +57,7 @@ import kotlinx.coroutines.delay
 internal fun PlayerScreen(
     selection: Selection, mode: AudioMode, episodes: Episodes, muted: Boolean, episode: EpisodeState,
     initialStyle: CaptionStyle, saveStyle: (CaptionStyle) -> Unit,
-    resume: Long, save: (Long) -> Unit, previous: String?, next: String?, close: () -> Unit, offline: OfflineEpisode? = null
+    resume: Long, save: (Long) -> Unit, previous: String?, next: String?, close: () -> Unit, offline: OfflineEpisode? = null, chooseEpisode: (String) -> Unit = episodes::choose
 ) {
     var style by remember { mutableStateOf(initialStyle) }
     val choices = remember(selection.show.key) { PlaybackChoices() }
@@ -124,7 +124,7 @@ internal fun PlayerScreen(
                         CircularProgressIndicator(color = Color.White)
                     }
                     else -> key(source) {
-                        Stream(source, offline, choices, style, { style = it }, { saveStyle(style) }, selection, close, muted, position, play, save, previous, next, episodes::choose, options, { options = it },
+                        Stream(source, offline, choices, style, { style = it }, { saveStyle(style) }, selection, close, muted, position, play, save, previous, next, chooseEpisode, options, { options = it },
                             volume, { volume = it }, if (offline != null) setOf(mode) else episodes.state.value?.modes.orEmpty(), episodes::language,
                             { offset, playing ->
                             position = offset
@@ -195,7 +195,11 @@ private fun Stream(
         engine.volume = volume
         engine.trackSelectionParameters = engine.trackSelectionParameters.buildUpon()
             .setPreferredTextLanguage("en")
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, source.mode == AudioMode.DUB)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, when (offline?.pick?.subtitle) {
+                "Off" -> true
+                null, "" -> source.mode == AudioMode.DUB
+                else -> false
+            })
             .build()
         var restored = false
         var rendered = false
@@ -210,6 +214,13 @@ private fun Stream(
                 tracks = current
                 if (!restored && current.groups.isNotEmpty()) {
                     restored = true
+                    val label = offline?.pick?.subtitle
+                    if (!label.isNullOrEmpty() && label != "Off" && !choices.captionsOff &&
+                        C.TRACK_TYPE_TEXT !in choices.selected) {
+                        val group = current.groups.firstOrNull { it.type == C.TRACK_TYPE_TEXT }
+                        if (group != null) engine.trackSelectionParameters = engine.trackSelectionParameters.buildUpon()
+                            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0)).build()
+                    }
                     val missing = choices.restore(engine, current)
                     if (missing.isNotEmpty()) android.widget.Toast.makeText(context,
                         "Unavailable this episode: ${missing.joinToString()}. Using defaults.",

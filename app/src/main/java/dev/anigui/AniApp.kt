@@ -47,7 +47,8 @@ private enum class Tab { DISCOVER, SAVED, HISTORY }
 internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, muted: Boolean = false) {
     val preferences by model.preferences.collectAsStateWithLifecycle()
     val dynamic = preferences.dynamic
-    var downloadsOpen by rememberSaveable { mutableStateOf(false) }
+    val launchDownloads = (LocalContext.current as? MainActivity)?.intent?.getBooleanExtra("downloads", false) == true
+    var downloadsOpen by rememberSaveable { mutableStateOf(launchDownloads) }
     var offline by remember { mutableStateOf<OfflineEpisode?>(null) }
     val storageError by model.storageError.collectAsStateWithLifecycle()
     var clearHistory by rememberSaveable { mutableStateOf(false) }
@@ -76,16 +77,23 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
         scope.launch { list.scrollToItem(0) }
     }
     AniTheme(dynamic, dark) {
-        if (downloadsOpen) DownloadLibrary(model.episodes, { downloadsOpen = false }) { offline = it }
+        if (downloadsOpen) DownloadLibrary(model.episodes, preferences.positions, { downloadsOpen = false }) { offline = it }
         offline?.let { item ->
             val selection = item.selection
+            val savedEpisodes by (LocalContext.current.applicationContext as AniApplication).downloads.items.collectAsStateWithLifecycle()
+            val adjacent = savedEpisodes.filter { it.source != null && it.selection.show.key == selection.show.key }
+                .sortedBy { it.selection.number.toDoubleOrNull() ?: Double.MAX_VALUE }
+            val numbers = adjacent.map { it.selection.number }.distinct()
+            val index = numbers.indexOf(selection.number)
             PlayerScreen(selection, item.mode, model.episodes, muted,
                 EpisodeState(selection.show, number = selection.number, modes = setOf(item.mode),
                     preferred = item.mode, loading = false), preferences.captionStyle,
                 { style -> model.update { it.copy(captionStyle = style) } },
                 preferences.positions["${selection.show.key}/${selection.number}"] ?: 0L,
                 { ms -> model.update { it.checkpoint(selection, ms) } },
-                null, null, { offline = null }, item)
+                numbers.getOrNull(index - 1), numbers.getOrNull(index + 1), { offline = null }, item) { number ->
+                    offline = adjacent.filter { it.selection.number == number }.maxByOrNull { it.mode == item.mode }
+                }
         }
         // Keep one player outside the animated compact and wide destinations.
         if (playerShowKey != null) {
@@ -464,7 +472,7 @@ private fun Details(show: Show, episodes: Episodes, positions: Map<String, Long>
 private const val PAGE_SIZE = 24
 
 @Composable
-private fun EpisodeCalendar(state: EpisodeState, positions: Map<String, Long>, choose: (String) -> Unit) {
+internal fun EpisodeCalendar(state: EpisodeState, positions: Map<String, Long>, choose: (String) -> Unit) {
     val pages = remember(state.numbers) { state.numbers.chunked(PAGE_SIZE) }
     val selectedPage = state.numbers.indexOf(state.number).coerceAtLeast(0) / PAGE_SIZE
     var page by rememberSaveable(state.show.key, selectedPage) { mutableIntStateOf(selectedPage) }
