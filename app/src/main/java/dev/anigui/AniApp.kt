@@ -34,6 +34,12 @@ import androidx.compose.ui.unit.dp
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+internal val LocalReduceMotion = compositionLocalOf { false }
+
+@Composable
+private fun reduceMotion() = LocalReduceMotion.current ||
+    rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+
 private enum class Tab { DISCOVER, SAVED, HISTORY }
 
 private val suggestions = listOf("Mushishi", "Mob Psycho 100", "Samurai Champloo", "Violet Evergarden")
@@ -95,14 +101,19 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).safeDrawingPadding()) {
             val wide = maxWidth >= 840.dp && LocalDensity.current.fontScale < 1.6f
             val destination = if (wide) null else chosen
-            val navigation = remember { SeekableTransitionState(destination) }
+            val reduced = reduceMotion()
+            val navigation = remember(reduced, if (reduced) destination else null) {
+                SeekableTransitionState(destination)
+            }
             val transition = rememberTransition(navigation, label = "Series navigation")
-            LaunchedEffect(destination) { navigation.animateTo(destination) }
+            LaunchedEffect(destination, navigation) {
+                if (!reduced) navigation.animateTo(destination)
+            }
             PredictiveBackHandler(chosen != null || tab != Tab.DISCOVER || query.isNotEmpty()) { events ->
                 try {
                     events.collect { event ->
                         if (!wide && chosen != null && navigation.currentState == chosen &&
-                            scope.coroutineContext[MotionDurationScale]?.scaleFactor != 0f
+                            !reduced
                         ) navigation.seekTo(event.progress, null)
                     }
                     when {
@@ -111,7 +122,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                         else -> model.edit("")
                     }
                 } catch (cancel: CancellationException) {
-                    scope.launch { navigation.animateTo(destination) }
+                    if (!reduced) scope.launch { navigation.animateTo(destination) }
                     throw cancel
                 }
             }
@@ -332,8 +343,11 @@ private fun groupShape(i: Int, count: Int, inner: androidx.compose.ui.unit.Dp = 
 @Composable
 internal fun CatalogLoading() {
     val modifier = Modifier.size(36.dp).semantics { contentDescription = "Loading" }
-    if (rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f) {
-        CircularProgressIndicator(progress = { .75f }, modifier = modifier)
+    if (reduceMotion()) {
+        CircularProgressIndicator(progress = { .75f }, modifier = modifier.clearAndSetSemantics {
+            contentDescription = "Loading"
+            progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+        })
     } else LoadingIndicator(modifier)
 }
 
@@ -377,7 +391,7 @@ private fun Details(show: Show, episodes: Episodes, positions: Map<String, Long>
     LazyColumn(contentPadding = PaddingValues(18.dp, 10.dp)) {
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                IconButton(back, Modifier.size(48.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 val presses = remember { MutableInteractionSource() }
                 val pressed by presses.collectIsPressedAsState()
                 val scale by animateFloatAsState(if (pressed) .82f else 1f,

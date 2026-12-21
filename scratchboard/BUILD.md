@@ -113,3 +113,9 @@ Set ANDROID_SERIAL to the test device and repeat the final command three times. 
 | Batched | 758 | 23 | 6.77 | 8.99 | 124670 |
 
 Window FrameMetrics measures frame duration. These runs do not establish the display refresh rate or sustained playback performance. PSS includes instrumentation and varies between launches. The browse and save test also passed on the updated benchmark build.
+
+## Phase 5B
+
+The Edge 50 Fusion debug run completed InterfaceTest with liveSearch and livePlayback enabled. Fifteen UI cases passed and the benchmark-only case was skipped. Local JVM tests had 22 passes and one skip. RestartTest passed in separate write and read instrumentation processes using an isolated DataStore file, including positions for two episodes.
+
+Coverage included the 48 dp Back control and reachable Play action at 320 dp and 200% text, compact to wide and back at fixed density with reduced navigation motion, indeterminate loading semantics, simulated offline search and retry, and live playback with advancing time after landscape and portrait rotation. The tests used app fixtures for network failure and reduced motion. System settings were unchanged. Manual TalkBack and physical network disconnection were not tested.

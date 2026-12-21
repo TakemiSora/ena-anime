@@ -1,6 +1,9 @@
 package dev.anigui
 
 import android.graphics.Bitmap
+import android.content.res.Configuration
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.width
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.setContent
 import androidx.activity.BackEventCompat
@@ -112,16 +115,23 @@ class InterfaceTest {
         waitForLabel("Ep. 1  ·  Sub")
         ui.waitUntil(60000) { ui.onAllNodesWithTag("video-frame").fetchSemanticsNodes().isNotEmpty() }
         val playingActivity = ui.activity
-        ui.runOnUiThread { playingActivity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
-        ui.waitUntil(10000) {
-            ui.onAllNodesWithText("Ep. 1  ·  Sub").fetchSemanticsNodes().isNotEmpty()
+        fun rotate(request: Int, orientation: Int) {
+            ui.runOnUiThread { playingActivity.requestedOrientation = request }
+            ui.waitUntil(15000) {
+                playingActivity.resources.configuration.orientation == orientation &&
+                    ui.onAllNodesWithTag("video-frame").fetchSemanticsNodes().size == 1
+            }
+            ui.onNodeWithText("Ep. 1  ·  Sub").assertIsDisplayed()
+            ui.onNodeWithTag("video-frame").assertIsDisplayed()
+            val elapsed = ui.onNodeWithTag("elapsed").fetchSemanticsNode()
+                .config[androidx.compose.ui.semantics.SemanticsProperties.Text].single().text
+            ui.waitUntil(15000) {
+                ui.onAllNodes(hasTestTag("elapsed") and !hasText(elapsed) and !hasText("0:00"))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
         }
-        ui.onNodeWithTag("video-frame").assertExists()
-        ui.runOnUiThread { playingActivity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
-        ui.waitUntil(10000) {
-            ui.onAllNodesWithText("Ep. 1  ·  Sub").fetchSemanticsNodes().isNotEmpty()
-        }
-        ui.onNodeWithTag("video-frame").assertIsDisplayed()
+        rotate(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
+        rotate(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
         ui.onNodeWithContentDescription("Playback settings").performClick()
         val englishTrack = ui.onAllNodes(hasText("English", substring = true) and isSelectable())
         if (englishTrack.fetchSemanticsNodes().isNotEmpty()) englishTrack[0].performScrollTo().performClick()
@@ -204,6 +214,54 @@ class InterfaceTest {
         ui.onNodeWithText("Episode 1.5").assertIsSelected()
         ui.onNodeWithText("Dub").assertDoesNotExist()
         ui.onNodeWithText("Sub").assertIsNotSelected().performClick().assertIsSelected()
+    }
+
+    @Test fun offlineSearchRetainsQuery() {
+        var offline = true
+        val model = SearchModel(androidx.lifecycle.SavedStateHandle()) {
+            if (offline) throw java.net.UnknownHostException()
+            listOf(Show("retry", null, title))
+        }
+        ui.runOnUiThread { ui.activity.setContent { AniApp(model = model) } }
+        ui.onNodeWithText("Frieren").performClick()
+        ui.onNodeWithText("Couldn’t reach the catalog. Check your connection.").assertIsDisplayed()
+        ui.onNode(hasSetTextAction() and hasText("Frieren")).assertExists()
+        offline = false
+        ui.onNodeWithText("Retry").performClick()
+        ui.onNodeWithText(title).assertIsDisplayed()
+    }
+
+    @Test fun resizeWithoutMotion() {
+        val width = androidx.compose.runtime.mutableIntStateOf(390)
+        val pixels = ui.activity.resources.displayMetrics.widthPixels
+        val model = fake()
+        ui.runOnUiThread {
+            ui.activity.setContent {
+                CompositionLocalProvider(LocalDensity provides Density(pixels.toFloat() / 900),
+                    LocalReduceMotion provides true) {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.width(width.intValue.dp)) {
+                        AniApp(model = model)
+                    }
+                }
+            }
+        }
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Preview loading animation").performClick()
+        ui.onNodeWithContentDescription("Loading").assert(
+            SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo,
+                androidx.compose.ui.semantics.ProgressBarRangeInfo.Indeterminate))
+        ui.onNodeWithText("Done").performClick()
+        ui.onNodeWithText("Frieren").performClick()
+        ui.onNodeWithText(title).performClick()
+        for (dpWidth in listOf(900, 390)) {
+            ui.runOnIdle { width.intValue = dpWidth }
+            ui.onNodeWithContentDescription("Save series").assertIsDisplayed()
+            ui.onNodeWithText("Sub").performScrollTo().assertIsSelected()
+            if (dpWidth == 900) ui.waitUntil(5000) { ui.onNodeWithText("Discover").isDisplayed() }
+            else ui.onNodeWithText("Discover").assertDoesNotExist()
+        }
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithText(title).assertIsDisplayed()
     }
 
     @Test fun failedRequestCanRetry() {
@@ -382,6 +440,8 @@ class InterfaceTest {
         ui.onNodeWithText("Frieren").performClick()
         ui.onNodeWithText(title).performClick()
         ui.onNodeWithContentDescription("Save series").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Back").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        ui.onNodeWithText("Play episode 1").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
     }
 
     @Test fun expanded() {
