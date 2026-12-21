@@ -12,13 +12,16 @@ class AniApplication : Application() {
     internal val library by lazy { Library(File(noBackupFilesDir, "library.preferences_pb")) }
 }
 
+internal data class CaptionStyle(val size: Int = 100, val bottom: Int = 8)
+
 internal data class LibraryState(
     val shows: List<Show> = emptyList(),
     val recent: List<Show> = emptyList(),
     val record: Boolean = true,
     val dynamic: Boolean = false,
     val audio: AudioMode? = null,
-    val positions: Map<String, Long> = emptyMap()
+    val positions: Map<String, Long> = emptyMap(),
+    val captionStyle: CaptionStyle = CaptionStyle()
 ) {
     fun checkpoint(selection: Selection, ms: Long): LibraryState {
         if (!record) return this
@@ -54,6 +57,8 @@ private object RetireQueryHistory : DataMigration<Preferences> {
 }
 
 private val recordKey = booleanPreferencesKey("record")
+private val captionSizeKey = intPreferencesKey("captionSize")
+private val captionBottomKey = intPreferencesKey("captionBottom")
 private val dynamicKey = booleanPreferencesKey("dynamic")
 private val positionsKey = stringSetPreferencesKey("episodePositions")
 private val audioKey = stringPreferencesKey("audio")
@@ -85,6 +90,8 @@ private fun decode(prefs: Preferences): LibraryState {
         shows = decodeShows(prefs[favoritesKey]),
         recent = decodeShows(prefs[historyKey]),
         record = prefs[recordKey] ?: true,
+        captionStyle = CaptionStyle((prefs[captionSizeKey] ?: 100).coerceIn(50, 200),
+            (prefs[captionBottomKey] ?: 8).coerceIn(0, 80)),
         dynamic = prefs[dynamicKey] ?: false,
         positions = prefs[positionsKey].orEmpty().associate {
             it.substringBeforeLast(':') to (it.substringAfterLast(':').toLongOrNull() ?: 0L)
@@ -110,6 +117,8 @@ internal class Library(file: File? = null) {
             }
             prefs[recordKey] = after.record
             prefs[dynamicKey] = after.dynamic
+            prefs[captionSizeKey] = after.captionStyle.size
+            prefs[captionBottomKey] = after.captionStyle.bottom
             if (after.audio == null) prefs.remove(audioKey) else prefs[audioKey] = after.audio.name
         }
     }

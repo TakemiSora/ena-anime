@@ -87,6 +87,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
             } else {
                 val selection = Selection(current.show, number)
                 PlayerScreen(selection, mode, model.episodes, muted, current,
+                    preferences.captionStyle, { style -> model.update { it.copy(captionStyle = style) } },
                     preferences.positions["${current.show.key}/$number"] ?: 0L,
                     { ms -> model.update { it.checkpoint(selection, ms) } },
                     current.previousNumber, current.nextNumber, { playerShowKey = null })

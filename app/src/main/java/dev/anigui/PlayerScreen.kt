@@ -20,6 +20,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.ui.SubtitleView
 import androidx.compose.foundation.layout.*
@@ -54,8 +55,10 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun PlayerScreen(
     selection: Selection, mode: AudioMode, episodes: Episodes, muted: Boolean, episode: EpisodeState,
+    initialStyle: CaptionStyle, saveStyle: (CaptionStyle) -> Unit,
     resume: Long, save: (Long) -> Unit, previous: String?, next: String?, close: () -> Unit
 ) {
+    var style by remember { mutableStateOf(initialStyle) }
     val choices = remember(selection.show.key) { PlaybackChoices() }
     val context = LocalContext.current
     var options by remember { mutableStateOf<String?>(null) }
@@ -116,7 +119,7 @@ internal fun PlayerScreen(
                         CircularProgressIndicator(color = Color.White)
                     }
                     else -> key(source) {
-                        Stream(source, choices, selection, close, muted, position, play, save, previous, next, episodes::choose, options, { options = it },
+                        Stream(source, choices, style, { style = it }, { saveStyle(style) }, selection, close, muted, position, play, save, previous, next, episodes::choose, options, { options = it },
                             volume, { volume = it }, episodes.state.value?.modes.orEmpty(), episodes::language,
                             { offset, playing ->
                             position = offset
@@ -136,7 +139,8 @@ internal fun PlayerScreen(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Stream(
-    source: Source, choices: PlaybackChoices, selection: Selection, close: () -> Unit, muted: Boolean, start: Long, autoplay: Boolean,
+    source: Source, choices: PlaybackChoices, style: CaptionStyle, preview: (CaptionStyle) -> Unit,
+    saveStyle: () -> Unit, selection: Selection, close: () -> Unit, muted: Boolean, start: Long, autoplay: Boolean,
     save: (Long) -> Unit, previous: String?, next: String?, choose: (String) -> Unit,
     options: String?, showOptions: (String?) -> Unit, volume: Float, setVolume: (Float) -> Unit,
     modes: Set<AudioMode>, changeMode: (AudioMode) -> Unit,
@@ -156,7 +160,19 @@ private fun Stream(
     var duration by remember { mutableLongStateOf(0L) }
     var position by remember { mutableLongStateOf(start) }
     var drag by remember { mutableStateOf<Float?>(null) }
-    var captionsVisible by remember { mutableStateOf(false) }
+    var cues by remember { mutableStateOf(emptyList<Cue>()) }
+    val captionsVisible = cues.any { !it.text.isNullOrBlank() }
+    val displayCues = remember(cues, style.bottom, options == "Subtitles") {
+        when {
+            cues.isEmpty() && options == "Subtitles" -> listOf(Cue.Builder().setText("Subtitle preview").build())
+            style.bottom == 8 -> cues
+            else -> cues.map { cue ->
+                if (cue.text == null || cue.line == Cue.DIMEN_UNSET) cue
+                else cue.buildUpon().setLine(1f - style.bottom / 100f, Cue.LINE_TYPE_FRACTION)
+                    .setLineAnchor(Cue.ANCHOR_TYPE_END).build()
+            }
+        }
+    }
 
     LifecycleStartEffect(source) {
         firstFrame = false
@@ -193,8 +209,7 @@ private fun Stream(
                 engine.preferFullEnglish(current)
             }
             override fun onCues(group: CueGroup) {
-                captionsVisible = group.cues.any { !it.text.isNullOrBlank() }
-                subtitles.setCues(group.cues)
+                cues = group.cues
             }
             override fun onRenderedFirstFrame() { rendered = true; firstFrame = true }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -222,7 +237,7 @@ private fun Stream(
             checkpoint()
             position = engine.currentPosition.coerceAtLeast(0L)
             player = null
-            subtitles.setCues(emptyList())
+            cues = emptyList()
             engine.removeListener(listener)
             view.keepScreenOn = false
             engine.clearVideoSurfaceView(view)
@@ -262,7 +277,12 @@ private fun Stream(
                 AndroidView({ view }, Modifier.matchParentSize().testTag(if (firstFrame) "video-frame" else "video"))
                 AndroidView({ subtitles }, Modifier.matchParentSize()
                     .testTag(if (captionsVisible) "captions-visible" else "captions-hidden")
-                    .semantics { contentDescription = if (captionsVisible) "Caption visible" else "Captions" })
+                    .semantics { contentDescription = if (captionsVisible) "Caption visible" else "Captions" }) { overlay ->
+                    overlay.setApplyEmbeddedFontSizes(style.size == 100)
+                    overlay.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * style.size / 100f)
+                    overlay.setBottomPaddingFraction(style.bottom / 100f)
+                    overlay.setCues(displayCues)
+                }
             }
             if (buffering) CircularProgressIndicator(color = Color.White)
         }
@@ -376,7 +396,7 @@ private fun Stream(
                         MaterialTheme.motionScheme.fastSpatialSpec()) { it / 3 } else scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(),
                         initialScale = .68f, transformOrigin = origin),
                     exit = fadeOut() + if (!isVolume) slideOutHorizontally { it / 3 } else scaleOut(targetScale = .8f, transformOrigin = origin)) {
-                    TrackOptions(name, choices, engine, tracks, source.mode, modes, { selected ->
+                    TrackOptions(name, choices, style, preview, saveStyle, engine, tracks, source.mode, modes, { selected ->
                         progress(engine.currentPosition.coerceAtLeast(0L), engine.playWhenReady)
                         changeMode(selected)
                     }, { showOptions(null) }, setVolume)

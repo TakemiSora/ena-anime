@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.*
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private class Choice(val label: String, val group: Tracks.Group, val index: Int)
 
@@ -118,7 +119,8 @@ private fun Pick(name: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 internal fun TrackOptions(
-    section: String, choices: PlaybackChoices, player: Player, tracks: Tracks, mode: AudioMode, modes: Set<AudioMode>,
+    section: String, choices: PlaybackChoices, style: CaptionStyle, preview: (CaptionStyle) -> Unit,
+    saveStyle: () -> Unit, player: Player, tracks: Tracks, mode: AudioMode, modes: Set<AudioMode>,
     changeMode: (AudioMode) -> Unit, dismiss: () -> Unit, setVolume: (Float) -> Unit
 ) {
     var parameters by remember(player) { mutableStateOf(player.trackSelectionParameters) }
@@ -144,6 +146,21 @@ internal fun TrackOptions(
                     TextButton(dismiss) { Text("Done") }
                 }
                 Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (section == "Subtitles") {
+                        Text("Text size · ${style.size}%", style = MaterialTheme.typography.labelLarge)
+                        Slider(style.size.toFloat(), { preview(style.copy(size = it.roundToInt())) },
+                            Modifier.semantics { contentDescription = "Subtitle text size" },
+                            valueRange = 50f..200f, steps = 29, onValueChangeFinished = saveStyle)
+                        Text("From bottom · ${style.bottom}%", style = MaterialTheme.typography.labelLarge)
+                        Slider(style.bottom.toFloat(), { preview(style.copy(bottom = it.roundToInt())) },
+                            Modifier.semantics { contentDescription = "Subtitle distance from bottom" },
+                            valueRange = 0f..80f, steps = 79, onValueChangeFinished = saveStyle)
+                        TextButton({
+                            preview(CaptionStyle())
+                            saveStyle()
+                        }) { Text("Reset size and position") }
+                        HorizontalDivider()
+                    }
                     for ((type, heading) in listOf(C.TRACK_TYPE_VIDEO to "Quality",
                         C.TRACK_TYPE_AUDIO to "Audio track", C.TRACK_TYPE_TEXT to "Subtitles")) {
                         if (heading != section) continue
