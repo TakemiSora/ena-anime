@@ -1,6 +1,10 @@
 package dev.anigui
 
 import android.view.SurfaceView
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
@@ -228,6 +232,7 @@ private fun Stream(
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxWidth < 520.dp
+        val seekInset = if (!compact && maxHeight < 430.dp) 48.dp else 0.dp
         val horizontalTools = compact && maxHeight < 640.dp
         Box(Modifier.fillMaxSize()
             .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Toggle controls") {
@@ -242,7 +247,7 @@ private fun Stream(
             }
             if (buffering) CircularProgressIndicator(color = Color.White)
         }
-        androidx.compose.animation.AnimatedVisibility(controls && options == null, Modifier.fillMaxSize(),
+        androidx.compose.animation.AnimatedVisibility(controls, Modifier.fillMaxSize(),
             enter = fadeIn(), exit = fadeOut()) {
                 Box(Modifier.fillMaxSize().testTag("player-controls")
                     .background(Brush.verticalGradient(listOf(Color(0x99000000), Color(0x33000000), Color(0xBC000000))))) {
@@ -284,7 +289,7 @@ private fun Stream(
                     }
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding()
                         .padding(horizontal = 18.dp, vertical = 4.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        Row(Modifier.fillMaxWidth().padding(horizontal = seekInset), horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically) {
                             for (seconds in listOf(-10, 10)) {
                                 TextButton({
@@ -306,12 +311,23 @@ private fun Stream(
                             Text(if (duration > 0) clockTime(duration) else "--:--", style = MaterialTheme.typography.labelLarge, color = Color.White)
                         }
                     }
+                    if (options != null) Box(Modifier.matchParentSize().clickable(
+                        remember { MutableInteractionSource() }, indication = null) { showOptions(null) })
                     val tools: @Composable () -> Unit = {
-                        for ((name, label) in playerTools) {
-                            FilledTonalButton({ showOptions(name) }, Modifier.size(56.dp, 48.dp)
-                                .semantics { contentDescription = name },
-                                contentPadding = PaddingValues(0.dp)) {
-                                Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        for ((name, icon) in playerTools) {
+                            val active = options == name
+                            val radius by androidx.compose.animation.core.animateDpAsState(
+                                if (active) 14.dp else 24.dp, MaterialTheme.motionScheme.fastSpatialSpec())
+                            val size by animateFloatAsState(if (active) 1.14f else 1f,
+                                MaterialTheme.motionScheme.fastSpatialSpec())
+                            Surface(onClick = { showOptions(if (active) null else name) },
+                                modifier = Modifier.size(48.dp), shape = RoundedCornerShape(radius),
+                                color = if (active) MaterialTheme.colorScheme.primaryContainer else Color(0x99000000),
+                                contentColor = if (active) MaterialTheme.colorScheme.onPrimaryContainer else Color.White) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(androidx.compose.ui.res.painterResource(icon), name,
+                                        Modifier.size(24.dp).graphicsLayer { scaleX = size; scaleY = size })
+                                }
                             }
                         }
                     }
@@ -325,16 +341,33 @@ private fun Stream(
                     }
                 }
         }
-        if (options != null) player?.let { engine ->
-            TrackOptions(options, engine, tracks, source.mode, modes, { selected ->
-                progress(engine.currentPosition.coerceAtLeast(0L), engine.playWhenReady)
-                changeMode(selected)
-            }, { showOptions(null) }, setVolume)
+        player?.let { engine ->
+            for ((name, _) in playerTools) {
+                val isVolume = name == "Volume"
+                val origin = if (horizontalTools) TransformOrigin(.8f, 0f) else TransformOrigin(1f, .5f)
+                val panel = when {
+                    horizontalTools -> Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 116.dp)
+                    compact -> Modifier.align(Alignment.TopEnd).safeDrawingPadding()
+                        .padding(top = if (isVolume) 211.dp else 62.dp, end = 64.dp)
+                    else -> Modifier.align(Alignment.CenterEnd).safeDrawingPadding()
+                        .padding(end = 64.dp, top = if (isVolume) 153.dp else 0.dp)
+                }
+                androidx.compose.animation.AnimatedVisibility(options == name, panel,
+                    enter = fadeIn() + scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(),
+                        initialScale = .68f, transformOrigin = origin),
+                    exit = fadeOut() + scaleOut(targetScale = .8f, transformOrigin = origin)) {
+                    TrackOptions(name, engine, tracks, source.mode, modes, { selected ->
+                        progress(engine.currentPosition.coerceAtLeast(0L), engine.playWhenReady)
+                        changeMode(selected)
+                    }, { showOptions(null) }, setVolume)
+                }
+            }
         }
     }
 }
 
-private val playerTools = listOf("Quality" to "HD", "Audio track" to "Audio", "Subtitles" to "CC", "Volume" to "Vol")
+private val playerTools = listOf("Quality" to R.drawable.quality, "Audio track" to R.drawable.waveform,
+    "Subtitles" to R.drawable.captions, "Volume" to R.drawable.speaker)
 
 @Composable
 private fun EpisodeSkip(number: String?, previous: Boolean, modifier: Modifier, choose: (String) -> Unit) {

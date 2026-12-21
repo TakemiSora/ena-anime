@@ -283,9 +283,17 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                         if (show != null) {
                             Box(Modifier.weight(1f)) {
                                 key(show.key) {
+                                    val reveal = remember { androidx.compose.animation.core.Animatable(
+                                        if (wide && !reduced) 0f else 1f) }
+                                    LaunchedEffect(show.key) { reveal.animateTo(1f, effects) }
+                                    Box(Modifier.graphicsLayer {
+                                        alpha = reveal.value
+                                        translationX = size.width * .12f * (1f - reveal.value)
+                                    }) {
                                     Details(show, model.episodes, preferences.positions, art(show.key), saved.any { it.key == show.key },
                                         { playerShowKey = show.key },
                                         { model.select(null) }, { model.toggle(show) })
+                                    }
                                 }
                             }
                         }

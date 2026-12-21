@@ -1,7 +1,7 @@
 package dev.anigui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -55,19 +55,27 @@ internal fun TrackOptions(
 ) {
     var parameters by remember(player) { mutableStateOf(player.trackSelectionParameters) }
     var volume by remember(player) { mutableFloatStateOf(player.volume) }
-    Box(Modifier.fillMaxSize().clickable(onClick = dismiss))
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
-        Surface(Modifier.widthIn(max = 300.dp).fillMaxHeight(), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Column(Modifier.safeDrawingPadding().padding(horizontal = 18.dp)) {
+    if (section == "Volume") {
+        Surface(Modifier.width(224.dp), shape = androidx.compose.foundation.shape.CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Slider(volume, { volume = it; player.volume = it; setVolume(it) },
+                    Modifier.weight(1f).semantics { contentDescription = "Player volume" })
+                Text("${(volume * 100).toInt()}%", Modifier.width(50.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                    style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        return
+    }
+    Surface(Modifier.width(260.dp).heightIn(max = 320.dp), shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Column(Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(section, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     TextButton(dismiss) { Text("Done") }
                 }
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (section == "Volume") {
-                    Text("Player volume · ${(volume * 100).toInt()}%")
-                    Slider(volume, { volume = it; player.volume = it; setVolume(it) })
-                    }
                     for ((type, heading) in listOf(C.TRACK_TYPE_VIDEO to "Quality",
                         C.TRACK_TYPE_AUDIO to "Audio track", C.TRACK_TYPE_TEXT to "Subtitles")) {
                         if (heading != section) continue
@@ -114,4 +122,3 @@ internal fun TrackOptions(
             }
         }
     }
-}
