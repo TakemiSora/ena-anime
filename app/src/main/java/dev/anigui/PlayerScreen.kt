@@ -243,9 +243,8 @@ private fun Stream(
                 .onSizeChanged { size -> panel.value = with(density) { size.height.toDp() } },
             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (overlay) .92f else 1f),
             shape = MaterialTheme.shapes.extraLarge) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton({ options = true }) { Icon(Icons.Default.Settings, "Playback settings") }
                     Text(clockTime(drag?.toLong() ?: position), style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.testTag("elapsed"))
                     Slider(value = drag ?: position.toFloat(), onValueChange = { drag = it },
@@ -261,8 +260,9 @@ private fun Stream(
                             if (fullscreen) "Exit fullscreen" else "Fullscreen")
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
+                    IconButton({ options = true }) { Icon(Icons.Default.Settings, "Playback settings") }
                     TextButton({ player?.seekTo((position - 10000).coerceAtLeast(0)) }, enabled = duration > 0) {
                         Text("−10 s")
                     }
@@ -271,14 +271,16 @@ private fun Stream(
                             if (ended) { it.seekTo(0); it.play() }
                             else if (playing) it.pause() else it.play()
                         }
-                    }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    }, modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
                         if (!playing || ended) Icon(Icons.Default.PlayArrow, null)
                         Text(when { ended -> "Replay"; playing -> "Pause"; else -> "Play" })
                     }
-                    if (next != null) TextButton({ choose(next) },
-                        Modifier.semantics { contentDescription = "Next episode $next" }) { Text("Next") }
                     TextButton({ player?.seekTo((position + 10000).coerceAtMost(duration)) }, enabled = duration > 0) {
                         Text("+10 s")
+                    }
+                    if (next == null) Spacer(Modifier.width(48.dp))
+                    else IconButton({ choose(next) }) {
+                        Icon(androidx.compose.ui.res.painterResource(R.drawable.skip_next), "Next episode $next")
                     }
                 }
             }

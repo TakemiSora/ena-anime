@@ -42,7 +42,12 @@ private fun reduceMotion() = LocalReduceMotion.current ||
 
 private enum class Tab { DISCOVER, SAVED, HISTORY }
 
-private val suggestions = listOf("Mushishi", "Mob Psycho 100", "Samurai Champloo", "Violet Evergarden")
+private val suggestions = listOf(
+    "Mushishi" to "Mystery · Supernatural",
+    "Mob Psycho 100" to "Action · Comedy",
+    "Samurai Champloo" to "Adventure · Samurai",
+    "Violet Evergarden" to "Drama · Fantasy"
+)
 private val Show.artIndex get() = key.hashCode() and Int.MAX_VALUE
 
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -158,7 +163,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                             }
                                             Text("ani-gui", Modifier.padding(start = 10.dp).weight(1f),
                                                 style = MaterialTheme.typography.headlineSmall, fontWeight = Bold)
-                                            IconButton(onClick = { settings = true }) { Icon(Icons.Default.Settings, "Settings") }
+                                            FilledTonalIconButton(onClick = { settings = true }) { Icon(Icons.Default.Settings, "Settings") }
                                         }
                                         Spacer(Modifier.height(16.dp))
                                         if (tab == Tab.DISCOVER) {
@@ -191,16 +196,23 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                                         .clickable { search("Frieren") }) {
                                                         Landscape(0, Modifier.matchParentSize(), true)
                                                         Column(Modifier.padding(22.dp).widthIn(max = 260.dp)) {
-                                                            Text("FEATURED SEARCH", color = Color.White, style = MaterialTheme.typography.labelMedium)
-                                                            Spacer(Modifier.height(38.dp))
+                                                            Surface(color = Color(0xAA211833), shape = CircleShape) {
+                                                                Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                                                    verticalAlignment = Alignment.CenterVertically) {
+                                                                    Icon(Icons.Default.Search, null, Modifier.size(16.dp), tint = Color.White)
+                                                                    Spacer(Modifier.width(6.dp))
+                                                                    Text("FEATURED SEARCH", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                                                                }
+                                                            }
+                                                            Spacer(Modifier.height(40.dp))
                                                             Text("Frieren", color = Color.White, style = MaterialTheme.typography.displaySmall, fontWeight = Bold)
                                                             Text("Beyond Journey’s End", color = Color.White, style = MaterialTheme.typography.titleMedium)
                                                         }
                                                     }
                                                 }
                                                 item { SectionTitle("Suggested searches") }
-                                                itemsIndexed(suggestions) { i, title ->
-                                                    CatalogRow(title, "", i + 1, Modifier, false, groupShape(i, suggestions.size)) {
+                                                itemsIndexed(suggestions) { i, (title, genre) ->
+                                                    CatalogRow(title, genre, i + 1, Modifier, false, groupShape(i, suggestions.size), suggestion = true) {
                                                         search(title)
                                                     }
                                                 }
@@ -262,14 +274,16 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                         }
                                     }
                                 }
+                                val tabStyle = if (LocalDensity.current.fontScale >= 1.6f)
+                                    MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
                                 NavigationBar(windowInsets = WindowInsets(0)) {
                                     NavigationBarItem(tab == Tab.DISCOVER, { navigate(Tab.DISCOVER) },
-                                        { Icon(Icons.Default.Search, null) }, label = { Text("Discover") })
+                                        { Icon(Icons.Default.Search, null) }, label = { Text("Discover", style = tabStyle, maxLines = 1) })
                                     NavigationBarItem(tab == Tab.SAVED, { navigate(Tab.SAVED) },
-                                        { Icon(Icons.Default.Favorite, null) }, label = { Text("Saved") })
+                                        { Icon(Icons.Default.Favorite, null) }, label = { Text("Saved", style = tabStyle, maxLines = 1) })
                                     NavigationBarItem(tab == Tab.HISTORY, { navigate(Tab.HISTORY) },
                                         { Icon(androidx.compose.ui.res.painterResource(R.drawable.history), null) },
-                                        label = { Text("History") })
+                                        label = { Text("History", style = tabStyle, maxLines = 1) })
                                 }
                             }
                         }
@@ -314,6 +328,8 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                             Text("Save series history", Modifier.weight(1f))
                             Switch(preferences.record, null)
                         }
+                        Text("Also saves your place in each episode.", style = MaterialTheme.typography.bodySmall)
+                        HorizontalDivider(Modifier.padding(vertical = 16.dp))
                         Text("Preferred audio", fontWeight = Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(null, AudioMode.SUB, AudioMode.DUB).forEach { mode ->
@@ -322,10 +338,12 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                     label = { Text(mode?.label ?: "Auto") })
                             }
                         }
-                        var loading by remember { mutableStateOf(false) }
-                        TextButton({ loading = !loading }) {
-                            Text(if (loading) "Stop preview" else "Preview loading animation")
-                            if (loading) CatalogLoading()
+                        if (BuildConfig.DEBUG) {
+                            var loading by remember { mutableStateOf(false) }
+                            TextButton({ loading = !loading }) {
+                                Text(if (loading) "Stop preview" else "Preview loading animation")
+                                if (loading) CatalogLoading()
+                            }
                         }
                     }
                 }, confirmButton = { TextButton({ settings = false }) { Text("Done") } })
@@ -360,10 +378,10 @@ private fun SectionTitle(title: String) {
 @Composable
 private fun CatalogRow(title: String, metadata: String, index: Int, art: Modifier,
                        selected: Boolean, shape: RoundedCornerShape, modifier: Modifier = Modifier,
-                       remove: (() -> Unit)? = null, open: () -> Unit) {
+                       remove: (() -> Unit)? = null, suggestion: Boolean = false, open: () -> Unit) {
     Surface(onClick = open, modifier = modifier, shape = shape,
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer) {
-        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = if (suggestion) 9.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Landscape(index, Modifier.size(58.dp).then(art).clip(RoundedCornerShape(15.dp)))
             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = Bold)
@@ -372,7 +390,7 @@ private fun CatalogRow(title: String, metadata: String, index: Int, art: Modifie
             }
             if (remove != null) {
                 IconButton(remove) { Icon(Icons.Default.Close, "Remove $title from history") }
-            } else Icon(if (art == Modifier && metadata.isEmpty()) Icons.Default.Search else Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+            } else Icon(if (suggestion) Icons.Default.Search else Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
         }
     }
     Spacer(Modifier.height(3.dp))
@@ -390,22 +408,28 @@ private fun Details(show: Show, episodes: Episodes, positions: Map<String, Long>
     val pin = LocalConfiguration.current.screenHeightDp > 500 && LocalDensity.current.fontScale < 1.5f
     LazyColumn(contentPadding = PaddingValues(18.dp, 10.dp)) {
         item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                IconButton(back, Modifier.size(48.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                val presses = remember { MutableInteractionSource() }
-                val pressed by presses.collectIsPressedAsState()
-                val scale by animateFloatAsState(if (pressed) .82f else 1f,
-                    MaterialTheme.motionScheme.fastSpatialSpec(), label = "Save press")
-                IconToggleButton(saved, { toggle() }, interactionSource = presses) {
-                    Icon(if (saved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        if (saved) "Remove from saved" else "Save series",
-                        Modifier.graphicsLayer { scaleX = scale; scaleY = scale })
+            Box(Modifier.fillMaxWidth().height(178.dp)) {
+                Landscape(show.artIndex, Modifier.matchParentSize().then(artwork).clip(RoundedCornerShape(32.dp)))
+                Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    FilledIconButton(back, Modifier.size(48.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xCC181524), contentColor = Color.White)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                    val presses = remember { MutableInteractionSource() }
+                    val pressed by presses.collectIsPressedAsState()
+                    val scale by animateFloatAsState(if (pressed) .82f else 1f,
+                        MaterialTheme.motionScheme.fastSpatialSpec(), label = "Save press")
+                    FilledIconToggleButton(saved, { toggle() }, Modifier.size(48.dp), interactionSource = presses,
+                        colors = IconButtonDefaults.filledIconToggleButtonColors(
+                            containerColor = Color(0xCC181524), contentColor = Color.White,
+                            checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
+                        Icon(if (saved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            if (saved) "Remove from saved" else "Save series",
+                            Modifier.graphicsLayer { scaleX = scale; scaleY = scale })
+                    }
                 }
             }
-            Landscape(show.artIndex, Modifier.fillMaxWidth().height(158.dp).then(artwork).clip(RoundedCornerShape(32.dp)))
-            Text(show.title, Modifier.padding(vertical = 14.dp).semantics { heading() },
+            Text(show.title, Modifier.padding(top = 16.dp, bottom = 6.dp).semantics { heading() },
                 style = MaterialTheme.typography.headlineMedium, fontWeight = Bold)
-            if (show.metadata.isNotBlank()) Text(show.metadata, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (show.metadata.isNotBlank()) Text(show.metadata, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(14.dp))
         }
         if (state != null) {
@@ -422,7 +446,12 @@ private fun Details(show: Show, episodes: Episodes, positions: Map<String, Long>
             Surface(selected = active, onClick = { episodes.choose(number) }, shape = groupShape(i, numbers.size, round.coerceAtLeast(0.dp)),
                 color = fill) {
                 Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Episode $number", Modifier.weight(1f))
+                    Text("Episode $number", Modifier.weight(1f), fontWeight = if (active) Bold else null)
+                    positions["${show.key}/$number"]?.let { ms ->
+                        Text(clockTime(ms), Modifier.padding(end = 10.dp).semantics {
+                            contentDescription = "Resume at ${clockTime(ms)}"
+                        }, style = MaterialTheme.typography.labelLarge)
+                    }
                     if (active) Icon(Icons.Default.Check, null)
                 }
             }
@@ -438,7 +467,7 @@ internal val AudioMode.label get() = if (this == AudioMode.DUB) "Dub" else "Sub"
 private fun EpisodeOptions(state: EpisodeState, episodes: Episodes, resume: Long, play: () -> Unit) {
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 10.dp)) {
         Text(state.number?.let { "Episode $it audio" } ?: "Episodes",
-            style = MaterialTheme.typography.titleLarge, fontWeight = Bold,
+            style = MaterialTheme.typography.titleMedium, fontWeight = Bold,
             modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(10.dp))
         when {
@@ -461,12 +490,12 @@ private fun EpisodeOptions(state: EpisodeState, episodes: Episodes, resume: Long
                         val selected = state.selectedMode == mode
                         val radius by animateDpAsState(if (selected) 32.dp else 14.dp,
                             MaterialTheme.motionScheme.fastSpatialSpec(), label = "Language corners")
-                        val tone by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary
+                        val tone by animateColorAsState(if (selected) MaterialTheme.colorScheme.primaryContainer
                             else MaterialTheme.colorScheme.surfaceContainerHigh,
                             MaterialTheme.motionScheme.fastEffectsSpec(), label = "Language tone")
                         Surface(selected = selected, onClick = { episodes.language(mode) }, Modifier.weight(1f),
                             shape = RoundedCornerShape(radius.coerceAtLeast(0.dp)),
-                            color = tone, contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface) {
+                            color = tone, contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface) {
                             Row(Modifier.heightIn(min = 52.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                                 if (selected) Icon(Icons.Default.Check, null)
                                 Text(mode.label, Modifier.padding(6.dp))
