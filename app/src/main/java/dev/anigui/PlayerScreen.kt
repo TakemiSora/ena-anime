@@ -1,6 +1,7 @@
 package dev.anigui
 
 import android.view.SurfaceView
+import androidx.media3.datasource.cache.*
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.scaleIn
@@ -56,7 +57,7 @@ import kotlinx.coroutines.delay
 internal fun PlayerScreen(
     selection: Selection, mode: AudioMode, episodes: Episodes, muted: Boolean, episode: EpisodeState,
     initialStyle: CaptionStyle, saveStyle: (CaptionStyle) -> Unit,
-    resume: Long, save: (Long) -> Unit, previous: String?, next: String?, close: () -> Unit
+    resume: Long, save: (Long) -> Unit, previous: String?, next: String?, close: () -> Unit, offline: OfflineEpisode? = null
 ) {
     var style by remember { mutableStateOf(initialStyle) }
     val choices = remember(selection.show.key) { PlaybackChoices() }
@@ -81,6 +82,10 @@ internal fun PlayerScreen(
         var position by rememberSaveable(selection) { mutableLongStateOf(resume) }
         var play by rememberSaveable(selection) { mutableStateOf(true) }
         LaunchedEffect(selection, retry, mode, episode.loading) {
+            if (offline != null) {
+                sources = listOfNotNull(offline.source)
+                return@LaunchedEffect
+            }
             if (episode.loading) return@LaunchedEffect
             val availableMode = episode.selectedMode ?: episode.modes.firstOrNull()
             if (availableMode == null) {
@@ -119,8 +124,8 @@ internal fun PlayerScreen(
                         CircularProgressIndicator(color = Color.White)
                     }
                     else -> key(source) {
-                        Stream(source, choices, style, { style = it }, { saveStyle(style) }, selection, close, muted, position, play, save, previous, next, episodes::choose, options, { options = it },
-                            volume, { volume = it }, episodes.state.value?.modes.orEmpty(), episodes::language,
+                        Stream(source, offline, choices, style, { style = it }, { saveStyle(style) }, selection, close, muted, position, play, save, previous, next, episodes::choose, options, { options = it },
+                            volume, { volume = it }, if (offline != null) setOf(mode) else episodes.state.value?.modes.orEmpty(), episodes::language,
                             { offset, playing ->
                             position = offset
                             play = playing
@@ -139,7 +144,7 @@ internal fun PlayerScreen(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Stream(
-    source: Source, choices: PlaybackChoices, style: CaptionStyle, preview: (CaptionStyle) -> Unit,
+    source: Source, offline: OfflineEpisode?, choices: PlaybackChoices, style: CaptionStyle, preview: (CaptionStyle) -> Unit,
     saveStyle: () -> Unit, selection: Selection, close: () -> Unit, muted: Boolean, start: Long, autoplay: Boolean,
     save: (Long) -> Unit, previous: String?, next: String?, choose: (String) -> Unit,
     options: String?, showOptions: (String?) -> Unit, volume: Float, setVolume: (Float) -> Unit,
@@ -178,8 +183,12 @@ private fun Stream(
         firstFrame = false
         buffering = true
         val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(source.headers)
+        @Suppress("DEPRECATION")
+        val local = offline?.let { SimpleCache(it.media, NoOpCacheEvictor()) }
+        val data: androidx.media3.datasource.DataSource.Factory = if (local == null) http
+            else CacheDataSource.Factory().setCache(local).setCacheWriteDataSinkFactory(null)
         val engine = ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(http))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(data))
             .setAudioAttributes(AudioAttributes.DEFAULT, !muted)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -229,7 +238,7 @@ private fun Stream(
         }
         engine.addListener(listener)
         engine.setVideoSurfaceView(view)
-        engine.setMediaItem(source.mediaItem(), position)
+        engine.setMediaItem(source.mediaItem().buildUpon().setStreamKeys(offline?.keys.orEmpty()).build(), position)
         engine.playWhenReady = playing
         engine.prepare()
         player = engine
@@ -242,6 +251,7 @@ private fun Stream(
             view.keepScreenOn = false
             engine.clearVideoSurfaceView(view)
             engine.release()
+            local?.release()
         }
     }
     LaunchedEffect(player) {

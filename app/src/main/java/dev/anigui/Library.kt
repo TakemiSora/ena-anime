@@ -9,6 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class AniApplication : Application() {
+    internal val downloads by lazy { Downloads(File(noBackupFilesDir, "downloads")) }
     internal val library by lazy { Library(File(noBackupFilesDir, "library.preferences_pb")) }
 }
 
