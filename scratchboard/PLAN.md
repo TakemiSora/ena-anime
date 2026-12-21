@@ -49,7 +49,7 @@ Preferences DataStore keeps favorites, the last 20 distinct opened series, dynam
 - 4A verified. The embedded Media3 player resolves fresh sources for the selected episode and language, supports pause, seek, skip and replay, and returns to the series without changing the selection. The phone test used muted Dub playback for Frieren episode 1.
 - 4B verified. The player shows provider subtitles through Media3, has a subtitle Off option, offers supported resolutions and audio tracks, lets you switch Sub/Dub and adjust player volume, and has fullscreen controls. The phone test confirmed live video, resolution selection and subtitle toggling. Actual spoken language and caption text were not checked by ear or reading.
 
-- 4C implemented. Resume the selected episode from its saved position. Next follows catalog order and keeps the audio preference. History controls also manage progress. Unit tests passed. Connected playback verification pending.
+- 4C implemented. Resume the selected episode from its saved position. Next follows catalog order and keeps the audio preference. History controls also manage progress. Unit tests passed. Connected playback and retry tests passed. The live test resumed episode 1 and started episode 2 in Sub mode using an in-memory library. Persistence across process restarts remains unverified.
 
 ## 5. Delivery
 
