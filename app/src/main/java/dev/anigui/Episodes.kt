@@ -18,6 +18,7 @@ internal data class EpisodeState(
     val error: String? = null
 ) {
     val nextNumber get() = numbers.indexOf(number).takeIf { it >= 0 }?.let { numbers.getOrNull(it + 1) }
+    val previousNumber get() = numbers.indexOf(number).takeIf { it > 0 }?.let { numbers.getOrNull(it - 1) }
     val selectedMode get() = preferred?.takeIf { it in modes }
 }
 

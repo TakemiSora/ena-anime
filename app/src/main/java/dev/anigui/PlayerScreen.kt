@@ -1,7 +1,17 @@
 package dev.anigui
 
 import android.view.SurfaceView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
@@ -21,6 +31,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -42,7 +53,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun PlayerScreen(
     selection: Selection, mode: AudioMode, episodes: Episodes, muted: Boolean, episode: EpisodeState,
-    resume: Long, save: (Long) -> Unit, next: String?, close: () -> Unit
+    resume: Long, save: (Long) -> Unit, previous: String?, next: String?, close: () -> Unit
 ) {
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     Dialog(onDismissRequest = { if (fullscreen) fullscreen = false else close() }, properties = DialogProperties(
@@ -102,7 +113,7 @@ internal fun PlayerScreen(
                         CircularProgressIndicator(color = Color.White)
                     }
                     else -> key(source) {
-                        Stream(source, muted, position, play, save, next, episodes::choose, fullscreen, { fullscreen = !fullscreen },
+                        Stream(source, selection, close, muted, position, play, save, previous, next, episodes::choose, fullscreen, { fullscreen = !fullscreen },
                             volume, { volume = it }, episodes.state.value?.modes.orEmpty(), episodes::language,
                             { offset, playing ->
                             position = offset
@@ -119,10 +130,11 @@ internal fun PlayerScreen(
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Stream(
-    source: Source, muted: Boolean, start: Long, autoplay: Boolean,
-    save: (Long) -> Unit, next: String?, choose: (String) -> Unit,
+    source: Source, selection: Selection, close: () -> Unit, muted: Boolean, start: Long, autoplay: Boolean,
+    save: (Long) -> Unit, previous: String?, next: String?, choose: (String) -> Unit,
     fullscreen: Boolean, toggleFullscreen: () -> Unit, volume: Float, setVolume: (Float) -> Unit,
     modes: Set<AudioMode>, changeMode: (AudioMode) -> Unit,
     progress: (Long, Boolean) -> Unit, failed: () -> Unit
@@ -244,10 +256,91 @@ private fun Stream(
             }
             if (buffering) CircularProgressIndicator(color = Color.White)
         }
-        if (!fullscreen || controls || ended || !playing) Surface(
-            modifier = Modifier.align(Alignment.BottomCenter).then(if (fullscreen) Modifier.safeDrawingPadding() else Modifier)
+        if (fullscreen) {
+            AnimatedVisibility(controls || ended || !playing, Modifier.fillMaxSize(),
+                enter = fadeIn() + slideInVertically { -it / 24 },
+                exit = fadeOut() + slideOutVertically { -it / 24 }) {
+                Box(Modifier.fillMaxSize().testTag("player-controls")) {
+                    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(190.dp)
+                        .background(Brush.verticalGradient(listOf(Color(0xD9000000), Color.Transparent))))
+                    Row(Modifier.align(Alignment.TopStart).fillMaxWidth().safeDrawingPadding()
+                        .padding(horizontal = 18.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to episodes") }
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(selection.show.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            Text("Episode ${selection.number} · ${source.mode.label}",
+                                style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = .78f))
+                        }
+                        IconButton({ options = true }) { Icon(Icons.Default.Settings, "Playback settings", tint = Color.White) }
+                    }
+                    Row(Modifier.align(Alignment.Center).padding(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (previous != null) FilledIconButton(onClick = { choose(previous) },
+                            modifier = Modifier.size(64.dp), colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = Color(0x8A211A29), contentColor = Color.White)) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Previous episode $previous", Modifier.size(36.dp))
+                        }
+                        val playPress = remember { MutableInteractionSource() }
+                        val pressed by playPress.collectIsPressedAsState()
+                        val scale by animateFloatAsState(if (pressed) .91f else 1f,
+                            MaterialTheme.motionScheme.fastSpatialSpec(), label = "Player button press")
+                        Button(onClick = {
+                            player?.let { if (ended) { it.seekTo(0); it.play() } else if (playing) it.pause() else it.play() }
+                        }, interactionSource = playPress,
+                            modifier = Modifier.height(84.dp).widthIn(min = 180.dp, max = 260.dp)
+                                .graphicsLayer { scaleX = scale; scaleY = scale },
+                            shape = MaterialTheme.shapes.extraLarge,
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
+                            if (!playing || ended) Icon(Icons.Default.PlayArrow, null, Modifier.size(38.dp))
+                            else Icon(androidx.compose.ui.res.painterResource(R.drawable.pause), null, Modifier.size(38.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Text(when { ended -> "Replay"; playing -> "Pause"; else -> "Play" },
+                                style = MaterialTheme.typography.headlineSmall)
+                        }
+                        if (next != null) FilledIconButton(onClick = { choose(next) },
+                            modifier = Modifier.size(64.dp), colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = Color(0x8A211A29), contentColor = Color.White)) {
+                            Icon(androidx.compose.ui.res.painterResource(R.drawable.skip_next), "Next episode $next", Modifier.size(32.dp))
+                        }
+                    }
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(250.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000)))))
+                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding()
+                        .padding(horizontal = 26.dp, vertical = 14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(clockTime(drag?.toLong() ?: position), Modifier.testTag("elapsed"),
+                                style = MaterialTheme.typography.labelLarge, color = Color.White)
+                            Slider(value = drag ?: position.toFloat(), onValueChange = { drag = it },
+                                modifier = Modifier.weight(1f).padding(horizontal = 12.dp).semantics { contentDescription = "Seek" },
+                                enabled = duration > 0, valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
+                                onValueChangeFinished = { drag?.let { player?.seekTo(it.toLong()) }; drag = null })
+                            Text(if (duration > 0) clockTime(duration) else "--:--", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            IconButton({ player?.seekTo((position - 10000).coerceAtLeast(0)) }) {
+                            TextButton({ player?.seekTo((position - 10000).coerceAtLeast(0)) }) {
+                                Text("−10s", color = Color.White)
+                            }
+                            }
+                            IconButton(toggleFullscreen) { Icon(androidx.compose.ui.res.painterResource(R.drawable.exit_fullscreen),
+                                "Exit fullscreen", tint = Color.White) }
+                            IconButton({ player?.seekTo((position + 10000).coerceAtMost(duration)) }) {
+                            TextButton({ player?.seekTo((position + 10000).coerceAtMost(duration)) }) {
+                                Text("+10s", color = Color.White)
+                            }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (!fullscreen || controls || ended || !playing) Surface(
+            modifier = Modifier.align(Alignment.BottomCenter)
                 .onSizeChanged { size -> panel.value = with(density) { size.height.toDp() } },
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (overlay) .92f else 1f),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             shape = MaterialTheme.shapes.extraLarge) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -256,36 +349,22 @@ private fun Stream(
                     Slider(value = drag ?: position.toFloat(), onValueChange = { drag = it },
                         modifier = Modifier.weight(1f).padding(horizontal = 10.dp).semantics { contentDescription = "Seek" },
                         enabled = duration > 0, valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
-                        onValueChangeFinished = {
-                            drag?.let { player?.seekTo(it.toLong()) }
-                            drag = null
-                        })
+                        onValueChangeFinished = { drag?.let { player?.seekTo(it.toLong()) }; drag = null })
                     Text(if (duration > 0) clockTime(duration) else "--:--", style = MaterialTheme.typography.labelMedium)
-                    IconButton(toggleFullscreen) {
-                        Icon(androidx.compose.ui.res.painterResource(if (fullscreen) R.drawable.exit_fullscreen else R.drawable.fullscreen),
-                            if (fullscreen) "Exit fullscreen" else "Fullscreen")
-                    }
+                    IconButton(toggleFullscreen) { Icon(androidx.compose.ui.res.painterResource(R.drawable.fullscreen), "Fullscreen") }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
                     IconButton({ options = true }) { Icon(Icons.Default.Settings, "Playback settings") }
-                    TextButton({ player?.seekTo((position - 10000).coerceAtLeast(0)) }, enabled = duration > 0) {
-                        Text("−10 s")
-                    }
-                    Button({
-                        player?.let {
-                            if (ended) { it.seekTo(0); it.play() }
-                            else if (playing) it.pause() else it.play()
-                        }
-                    }, modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
+                    TextButton({ player?.seekTo((position - 10000).coerceAtLeast(0)) }, enabled = duration > 0) { Text("−10 s") }
+                    Button({ player?.let { if (ended) { it.seekTo(0); it.play() } else if (playing) it.pause() else it.play() } },
+                        modifier = Modifier.heightIn(min = 48.dp)) {
                         if (!playing || ended) Icon(Icons.Default.PlayArrow, null)
+                        else Icon(androidx.compose.ui.res.painterResource(R.drawable.pause), null)
                         Text(when { ended -> "Replay"; playing -> "Pause"; else -> "Play" })
                     }
-                    TextButton({ player?.seekTo((position + 10000).coerceAtMost(duration)) }, enabled = duration > 0) {
-                        Text("+10 s")
-                    }
-                    if (next == null) Spacer(Modifier.width(48.dp))
-                    else IconButton({ choose(next) }) {
+                    TextButton({ player?.seekTo((position + 10000).coerceAtMost(duration)) }, enabled = duration > 0) { Text("+10 s") }
+                    if (next == null) Spacer(Modifier.width(48.dp)) else IconButton({ choose(next) }) {
                         Icon(androidx.compose.ui.res.painterResource(R.drawable.skip_next), "Next episode $next")
                     }
                 }

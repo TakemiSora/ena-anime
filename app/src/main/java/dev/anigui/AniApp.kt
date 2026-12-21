@@ -89,7 +89,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                 PlayerScreen(selection, mode, model.episodes, muted, current,
                     preferences.positions["${current.show.key}/$number"] ?: 0L,
                     { ms -> model.update { it.checkpoint(selection, ms) } },
-                    current.nextNumber, { playerShowKey = null })
+                    current.previousNumber, current.nextNumber, { playerShowKey = null })
             }
         }
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).safeDrawingPadding()) {
