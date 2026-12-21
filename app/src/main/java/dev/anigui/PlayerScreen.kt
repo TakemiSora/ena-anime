@@ -1,6 +1,8 @@
 package dev.anigui
 
 import android.view.SurfaceView
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,6 +56,8 @@ internal fun PlayerScreen(
     selection: Selection, mode: AudioMode, episodes: Episodes, muted: Boolean, episode: EpisodeState,
     resume: Long, save: (Long) -> Unit, previous: String?, next: String?, close: () -> Unit
 ) {
+    val choices = remember(selection.show.key) { PlaybackChoices() }
+    val context = LocalContext.current
     var options by remember { mutableStateOf<String?>(null) }
     Dialog(onDismissRequest = { if (options != null) options = null else close() }, properties = DialogProperties(
         dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false
@@ -75,13 +79,17 @@ internal fun PlayerScreen(
         var play by rememberSaveable(selection) { mutableStateOf(true) }
         LaunchedEffect(selection, retry, mode, episode.loading) {
             if (episode.loading) return@LaunchedEffect
-            if (episode.selectedMode == null) {
+            val availableMode = episode.selectedMode ?: episode.modes.firstOrNull()
+            if (availableMode == null) {
                 error = episode.error ?: "No ${mode.label} stream is available for this episode."
                 return@LaunchedEffect
             }
             try {
-                sources = episodes.resolve(selection, mode)
-                if (sources.isEmpty()) error = "No ${mode.label} stream is available for this episode."
+                if (availableMode != mode) android.widget.Toast.makeText(context,
+                    "${mode.label} unavailable. Using ${availableMode.label} for this episode.",
+                    android.widget.Toast.LENGTH_SHORT).show()
+                sources = episodes.resolve(selection, availableMode)
+                if (sources.isEmpty()) error = "No ${availableMode.label} stream is available for this episode."
             } catch (_: IOException) {
                 error = "Couldn’t load the stream. Check your connection."
             }
@@ -96,11 +104,11 @@ internal fun PlayerScreen(
                     error != null -> Column(Modifier.fillMaxSize().padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Text(error.orEmpty())
-                        if (episode.selectedMode != null || episode.error != null) Button({
+                        if (episode.modes.isNotEmpty() || episode.error != null) Button({
                             error = null
                             sources = emptyList()
                             attempt = 0
-                            if (episode.selectedMode == null) episodes.retry() else retry++
+                            if (episode.modes.isEmpty()) episodes.retry() else retry++
                         }) { Text("Retry playback") }
                         if (episode.selectedMode == null) TextButton(close) { Text("Choose another episode or language") }
                     }
@@ -108,14 +116,14 @@ internal fun PlayerScreen(
                         CircularProgressIndicator(color = Color.White)
                     }
                     else -> key(source) {
-                        Stream(source, selection, close, muted, position, play, save, previous, next, episodes::choose, options, { options = it },
+                        Stream(source, choices, selection, close, muted, position, play, save, previous, next, episodes::choose, options, { options = it },
                             volume, { volume = it }, episodes.state.value?.modes.orEmpty(), episodes::language,
                             { offset, playing ->
                             position = offset
                             play = playing
                         }) {
                             if (attempt + 1 < sources.size) attempt++
-                            else error = "Couldn’t play episode ${selection.number} in ${mode.label}."
+                            else error = "Couldn’t play episode ${selection.number} in ${source.mode.label}."
                         }
                     }
                 }
@@ -128,7 +136,7 @@ internal fun PlayerScreen(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Stream(
-    source: Source, selection: Selection, close: () -> Unit, muted: Boolean, start: Long, autoplay: Boolean,
+    source: Source, choices: PlaybackChoices, selection: Selection, close: () -> Unit, muted: Boolean, start: Long, autoplay: Boolean,
     save: (Long) -> Unit, previous: String?, next: String?, choose: (String) -> Unit,
     options: String?, showOptions: (String?) -> Unit, volume: Float, setVolume: (Float) -> Unit,
     modes: Set<AudioMode>, changeMode: (AudioMode) -> Unit,
@@ -164,6 +172,7 @@ private fun Stream(
             .setPreferredTextLanguage("en")
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, source.mode == AudioMode.DUB)
             .build()
+        var restored = false
         var rendered = false
         fun checkpoint() {
             if (rendered) save(if (engine.playbackState == Player.STATE_ENDED) 0L else engine.currentPosition.coerceAtLeast(0L))
@@ -174,6 +183,13 @@ private fun Stream(
             }
             override fun onTracksChanged(current: Tracks) {
                 tracks = current
+                if (!restored && current.groups.isNotEmpty()) {
+                    restored = true
+                    val missing = choices.restore(engine, current)
+                    if (missing.isNotEmpty()) android.widget.Toast.makeText(context,
+                        "Unavailable this episode: ${missing.joinToString()}. Using defaults.",
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
                 engine.preferFullEnglish(current)
             }
             override fun onCues(group: CueGroup) {
@@ -266,19 +282,19 @@ private fun Stream(
                         }
                     }
                     val side = if (compact) 48.dp else 60.dp
-                    Row(Modifier.align(Alignment.Center).widthIn(max = 326.dp).fillMaxWidth()
-                        .padding(horizontal = 8.dp),
+                    val playPress = remember { MutableInteractionSource() }
+                    val pressed by playPress.collectIsPressedAsState()
+                    val stretch by animateFloatAsState(if (pressed) 1f else 0f,
+                        MaterialTheme.motionScheme.fastSpatialSpec(), label = "Transport stretch")
+                    val neighbor = Modifier.width(side - (side - 48.dp) * stretch.coerceIn(0f, 1f)).height(side)
+                    Row(Modifier.align(Alignment.Center).widthIn(max = 350.dp).fillMaxWidth()
+                        .padding(horizontal = 16.dp - 10.dp * stretch.coerceIn(0f, 1f)),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        EpisodeSkip(previous, true, Modifier.size(side), choose)
-                        val playPress = remember { MutableInteractionSource() }
-                        val pressed by playPress.collectIsPressedAsState()
-                        val scale by animateFloatAsState(if (pressed) .91f else 1f,
-                            MaterialTheme.motionScheme.fastSpatialSpec(), label = "Player button press")
+                        EpisodeSkip(previous, true, neighbor, choose)
                         Button(onClick = {
                             player?.let { if (ended) { it.seekTo(0); it.play() } else if (playing) it.pause() else it.play() }
                         }, interactionSource = playPress,
-                            modifier = Modifier.weight(1f).height(side)
-                                .graphicsLayer { scaleX = scale; scaleY = scale },
+                            modifier = Modifier.weight(1f).height(side),
                             contentPadding = PaddingValues(horizontal = 4.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
@@ -288,7 +304,7 @@ private fun Stream(
                             Text(when { ended -> "Replay"; playing -> "Pause"; else -> "Play" },
                                 style = MaterialTheme.typography.titleMedium, maxLines = 1)
                         }
-                        EpisodeSkip(next, false, Modifier.size(side), choose)
+                        EpisodeSkip(next, false, neighbor, choose)
                     }
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding()
                         .padding(horizontal = 18.dp, vertical = 4.dp)) {
@@ -356,10 +372,11 @@ private fun Stream(
                         .padding(end = 64.dp, top = if (isVolume) 153.dp else 0.dp)
                 }
                 androidx.compose.animation.AnimatedVisibility(options == name, panel,
-                    enter = fadeIn() + scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(),
+                    enter = fadeIn() + if (!isVolume) slideInHorizontally(
+                        MaterialTheme.motionScheme.fastSpatialSpec()) { it / 3 } else scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(),
                         initialScale = .68f, transformOrigin = origin),
-                    exit = fadeOut() + scaleOut(targetScale = .8f, transformOrigin = origin)) {
-                    TrackOptions(name, engine, tracks, source.mode, modes, { selected ->
+                    exit = fadeOut() + if (!isVolume) slideOutHorizontally { it / 3 } else scaleOut(targetScale = .8f, transformOrigin = origin)) {
+                    TrackOptions(name, choices, engine, tracks, source.mode, modes, { selected ->
                         progress(engine.currentPosition.coerceAtLeast(0L), engine.playWhenReady)
                         changeMode(selected)
                     }, { showOptions(null) }, setVolume)

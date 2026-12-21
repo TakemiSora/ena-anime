@@ -40,6 +40,50 @@ private fun Tracks.choices(type: Int): List<Choice> {
 private val forcedLabel = Regex("""\bforced\b|\bsigns?\s*(?:&|and|/)\s*songs?\b""", RegexOption.IGNORE_CASE)
 private val englishLabel = Regex("""\b(?:english|eng|en)\b""", RegexOption.IGNORE_CASE)
 
+internal data class TrackKey(val label: String, val language: String?, val forced: Boolean)
+
+private fun Choice.key(): TrackKey {
+    val format = group.getTrackFormat(index)
+    val language = format.language?.lowercase(Locale.ROOT)?.takeUnless { it == "und" }
+    return TrackKey(label.trim().lowercase(Locale.ROOT), language,
+        (format.selectionFlags and C.SELECTION_FLAG_FORCED) != 0 || forcedLabel.containsMatchIn(label))
+}
+
+// Track groups belong to one stream. Keep only the user's intent for this player session.
+internal class PlaybackChoices {
+    val selected = mutableMapOf<Int, TrackKey>()
+    var captionsOff = false
+
+    fun restore(player: Player, tracks: Tracks): List<String> {
+        val missing = mutableListOf<String>()
+        val builder = player.trackSelectionParameters.buildUpon()
+        if (captionsOff) builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        for ((type, wanted) in selected) {
+            val candidates = tracks.choices(type).filter { it.key().forced == wanted.forced }
+            val match = if (type == C.TRACK_TYPE_VIDEO) {
+                candidates.firstOrNull { it.key().label == wanted.label }
+            } else {
+                candidates.firstOrNull { it.key() == wanted }
+                    ?: candidates.singleOrNull { wanted.language != null && it.key().language == wanted.language }
+                    ?: candidates.singleOrNull { it.key().label == wanted.label &&
+                        (wanted.language == null || it.key().language == null) }
+            }
+            if (match == null) {
+                missing += when (type) {
+                    C.TRACK_TYPE_VIDEO -> "quality"
+                    C.TRACK_TYPE_AUDIO -> "audio track"
+                    else -> "subtitles"
+                }
+            } else {
+                builder.setTrackTypeDisabled(type, false)
+                    .setOverrideForType(TrackSelectionOverride(match.group.mediaTrackGroup, match.index))
+            }
+        }
+        player.trackSelectionParameters = builder.build()
+        return missing
+    }
+}
+
 internal fun Player.preferFullEnglish(tracks: Tracks) {
     val params = trackSelectionParameters
     if (C.TRACK_TYPE_TEXT in params.disabledTrackTypes ||
@@ -74,7 +118,7 @@ private fun Pick(name: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 internal fun TrackOptions(
-    section: String, player: Player, tracks: Tracks, mode: AudioMode, modes: Set<AudioMode>,
+    section: String, choices: PlaybackChoices, player: Player, tracks: Tracks, mode: AudioMode, modes: Set<AudioMode>,
     changeMode: (AudioMode) -> Unit, dismiss: () -> Unit, setVolume: (Float) -> Unit
 ) {
     var parameters by remember(player) { mutableStateOf(player.trackSelectionParameters) }
@@ -108,6 +152,7 @@ internal fun TrackOptions(
                             for (alternate in modes - mode) {
                                 Pick(if (alternate == AudioMode.SUB) "Original audio" else "Dubbed audio", false) {
                                     dismiss()
+                                    choices.selected.remove(C.TRACK_TYPE_AUDIO)
                                     changeMode(alternate)
                                 }
                             }
@@ -124,6 +169,9 @@ internal fun TrackOptions(
                         val disabled = type in parameters.disabledTrackTypes
                         val override = parameters.overrides.values.firstOrNull { it.type == type }
                         fun choose(choice: Choice?, off: Boolean = false) {
+                            if (type == C.TRACK_TYPE_TEXT) choices.captionsOff = off
+                            if (choice == null) choices.selected.remove(type)
+                            else choices.selected[type] = choice.key()
                             val builder = player.trackSelectionParameters.buildUpon()
                                 .clearOverridesOfType(type).setTrackTypeDisabled(type, off)
                             if (choice != null) builder.setOverrideForType(
