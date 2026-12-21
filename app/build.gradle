@@ -9,12 +9,20 @@ android {
     compileSdk 35
     defaultConfig {
         testInstrumentationRunner project.hasProperty("uiTests") ? "androidx.test.runner.AndroidJUnitRunner" : "dev.anigui.CatalogProbe"
+        manifestPlaceholders = [appLabel: 'ani-gui']
         minSdk 26
         targetSdk 35
         versionCode 1
         versionName '0.1.0'
     }
     buildTypes {
+        release {
+            if (project.hasProperty('releasePreview')) {
+                applicationIdSuffix '.preview'
+                manifestPlaceholders = [appLabel: 'ani-gui Release']
+                signingConfig signingConfigs.debug
+            }
+        }
         benchmark {
             initWith release
             applicationIdSuffix ".benchmark"
