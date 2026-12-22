@@ -1,5 +1,9 @@
 package dev.anigui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+
 import android.text.format.Formatter
 import androidx.compose.foundation.*
 import androidx.compose.ui.draw.clip
@@ -53,6 +57,7 @@ internal fun DownloadButton(state: EpisodeState, episodes: Episodes, open: () ->
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 internal fun DownloadLibrary(episodes: Episodes, history: LibraryState, close: () -> Unit, play: (OfflineEpisode) -> Unit) {
     val library = downloads()
@@ -64,23 +69,32 @@ internal fun DownloadLibrary(episodes: Episodes, history: LibraryState, close: (
     LaunchedEffect(Unit) { library.refresh() }
     var series by rememberSaveable { mutableStateOf<String?>(null) }
     val groups = rows.groupBy { it.selection.show.key }
-    val current = groups[series].orEmpty().sortedBy { it.selection.number.toDoubleOrNull() ?: Double.MAX_VALUE }
-    val ready = current.filter { it.source != null }
-    val numbers = ready.map { it.selection.number }.distinct()
-    var number by rememberSaveable(series) { mutableStateOf<String?>(null) }
-    val savedNumber = history.lastPlayed?.takeIf { it.substringBeforeLast('/') == series }?.substringAfterLast('/')
-    val selected = number?.takeIf { it in numbers } ?: savedNumber?.takeIf { it in numbers } ?: numbers.firstOrNull()
-    val back: () -> Unit = { if (current.isEmpty()) close() else series = null }
-    LaunchedEffect(current.isEmpty()) { if (current.isEmpty()) series = null }
+    val hasSeries = series in groups
+    val back: () -> Unit = { if (!hasSeries) close() else series = null }
+    LaunchedEffect(hasSeries) { if (!hasSeries) series = null }
     Dialog(back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.safeDrawingPadding()) {
             val split = maxWidth >= 840.dp && androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.6f
+            val available = maxWidth
             val listWidth = (maxWidth * .4f).coerceIn(340.dp, 480.dp)
+            val listState = rememberLazyListState()
+            SharedTransitionLayout {
+            AnimatedContent(if (split) null else series, label = "Offline series") { screen ->
+            val visibility = this
+            val displayed = if (split) series else screen
+            @Composable fun art(id: String) = if (split) Modifier else
+                Modifier.sharedElement(rememberSharedContentState("offline-$id"), visibility)
+    val current = groups[displayed].orEmpty().sortedBy { it.selection.number.toDoubleOrNull() ?: Double.MAX_VALUE }
+    val ready = current.filter { it.source != null }
+    val numbers = ready.map { it.selection.number }.distinct()
+    var number by rememberSaveable(displayed) { mutableStateOf<String?>(null) }
+    val savedNumber = displayed?.let(history::lastEpisode)
+    val selected = number?.takeIf { it in numbers } ?: savedNumber?.takeIf { it in numbers } ?: numbers.firstOrNull()
             Row {
             @Composable fun LibraryPane(details: Boolean, modifier: Modifier) {
-            LazyColumn(modifier,
-                contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(modifier, state = if (details) rememberLazyListState() else listState,
+                contentPadding = PaddingValues(pageGutter(if (!split || current.isEmpty()) available else if (details) available - listWidth else listWidth), 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(if (split && !details) close else back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
@@ -110,8 +124,8 @@ internal fun DownloadLibrary(episodes: Episodes, history: LibraryState, close: (
                         colors = CardDefaults.cardColors(containerColor = if (series == show.key)
                             MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface),
                         shape = MaterialTheme.shapes.medium) {
-                        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OfflineArt(first, false, Modifier.size(68.dp, 102.dp).clip(MaterialTheme.shapes.small))
+                        Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OfflineArt(first, false, Modifier.size(68.dp, 102.dp).then(art(show.key)).clip(MaterialTheme.shapes.small))
                             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                                 Text(show.title, style = MaterialTheme.typography.titleMedium)
                                 Text("${group.count { it.source != null }} ready · ${size(group.sumOf { it.bytes })}")
@@ -124,7 +138,7 @@ internal fun DownloadLibrary(episodes: Episodes, history: LibraryState, close: (
                 }
                 if (details) item {
                     val show = current.first().selection.show
-                    OfflineArt(current.first(), true, Modifier.fillMaxWidth().heightIn(max = 252.dp).aspectRatio(2.25f).clip(MaterialTheme.shapes.extraLarge))
+                    OfflineArt(current.first(), true, Modifier.fillMaxWidth().heightIn(max = 252.dp).aspectRatio(2.25f).then(art(show.key)).clip(MaterialTheme.shapes.extraLarge))
                     Text(show.title, Modifier.padding(top = 14.dp), style = MaterialTheme.typography.headlineMedium)
                     if (show.metadata.isNotBlank()) Text(show.metadata)
                     if (selected != null) {
@@ -167,7 +181,9 @@ internal fun DownloadLibrary(episodes: Episodes, history: LibraryState, close: (
             }
             if (current.isEmpty() || split) LibraryPane(false,
                 if (split && current.isNotEmpty()) Modifier.width(listWidth) else Modifier.weight(1f))
-            if (current.isNotEmpty()) key(series) { LibraryPane(true, Modifier.weight(1f)) }
+            if (current.isNotEmpty()) key(displayed) { LibraryPane(true, Modifier.weight(1f)) }
+            }
+            }
             }
             }
         }

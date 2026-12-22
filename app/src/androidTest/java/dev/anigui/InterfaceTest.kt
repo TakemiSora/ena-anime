@@ -188,7 +188,7 @@ class InterfaceTest {
         ui.waitUntil(60000) { ui.onAllNodesWithTag("video-frame").fetchSemanticsNodes().isNotEmpty() }
         reveal()
         ui.onNodeWithContentDescription("Back to episodes").performClick()
-        ui.onNodeWithText("Episode 2 audio").assertExists()
+        ui.onNodeWithContentDescription("Episode 2").assertIsSelected()
     }
 
     @Test fun liveSearch() {
@@ -213,7 +213,7 @@ class InterfaceTest {
         ui.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
         ui.onNodeWithContentDescription("Episode 2").performClick().assertIsSelected()
         waitForLabel("Dub")
-        ui.onNodeWithText("Episode 2 audio").assertExists()
+        ui.onNodeWithContentDescription("Episode 2").assertIsSelected()
         ui.onNodeWithText("Dub").assertIsSelected()
         snapshot("selected")
         ui.onNodeWithContentDescription("Next page").performClick()
@@ -260,7 +260,7 @@ class InterfaceTest {
         ui.onNodeWithContentDescription("Episode 1.5").performClick()
         waitForLabel("Retry")
         ui.onNodeWithText("Retry").performClick()
-        waitForLabel("Episode 1.5 audio")
+        waitForLabel("Series audio")
         ui.onNodeWithContentDescription("Episode 1.5").assertIsSelected()
         ui.onNodeWithText("Dub").assertDoesNotExist()
         ui.onNodeWithText("Sub").assertIsNotSelected().performClick().assertIsSelected()
@@ -496,6 +496,30 @@ class InterfaceTest {
         ui.onNodeWithText("Play episode 1").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
     }
 
+    @Test fun seriesProgressAcrossTabs() {
+        val model = fake { fixture.replace("number:1.5", "number:4") }
+        val show = Show("one", 154587, title)
+        ui.runOnUiThread {
+            model.update { it.opened(show).checkpoint(Selection(show, "4"), 30000L, 120000L) }
+            ui.activity.setContent { AniApp(model = model) }
+        }
+        ui.onNodeWithText("Saved").performClick()
+        ui.onNodeWithText("Tap the heart on a series to save it here.").assertIsDisplayed()
+        snapshot("empty-saved")
+        ui.onNodeWithText("Browse all").performClick()
+        ui.onNodeWithText("History").performClick()
+        waitForLabel("Episode 4 · 0:30 / 2:00 · 25%")
+        snapshot("watch-history")
+        ui.onNodeWithText(title).performClick()
+        waitForLabel("Series audio")
+        ui.onNodeWithContentDescription("Episode 4").performScrollTo().assertIsSelected()
+        ui.onNodeWithContentDescription("Save series").performClick()
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithText("Saved").performClick()
+        ui.onNodeWithText(title).performClick()
+        ui.onNodeWithContentDescription("Episode 4").performScrollTo().assertIsSelected()
+    }
+
     @Test fun continueBannerSelectsSavedEpisode() {
         val model = fake { fixture.replace("number:1.5", "number:4") }
         val show = Show("one", 154587, title)
@@ -505,7 +529,7 @@ class InterfaceTest {
         }
         waitForLabel("Continue watching")
         ui.onNodeWithText("Episodes ›").performScrollTo().performClick()
-        waitForLabel("Episode 4 audio")
+        waitForLabel("Series audio")
         ui.onNodeWithContentDescription("Episode 4").performScrollTo().assertIsSelected()
     }
 
@@ -518,7 +542,7 @@ class InterfaceTest {
                 CompositionLocalProvider(LocalDensity provides Density(density)) {
                     AniTheme(false, true) {
                         androidx.compose.foundation.layout.Column {
-                            ProgrammeHero(show, "7", 552000L, {}, {})
+                            ProgrammeHero(show, "7", 552000L, {}, play = {})
                             EpisodeCalendar(EpisodeState(show, (1..24).map { it.toString() }, selection.value),
                                 LibraryState(positions = mapOf("demo/7" to 552000L, "demo/8" to 230000L),
                                     watched = (1..6).map { "demo/$it" }.toSet(),

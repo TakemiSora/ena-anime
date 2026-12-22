@@ -79,7 +79,7 @@ internal class SearchModel(
         update { it.copy(audio = mode) }
     })
 
-    fun select(show: Show?) = select(show, null)
+    fun select(show: Show?) = select(show, show?.let { preferences.value.lastEpisode(it.key) })
 
     private fun select(show: Show?, startAt: String?) {
         if (selection.value == show) return

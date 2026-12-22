@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LibraryTest {
+    @Test fun lastEpisodeIsPerSeriesAndTracksRevisits() {
+        val a = Show("a", null, "First")
+        val b = Show("b", null, "Second")
+        val history = LibraryState().checkpoint(Selection(a, "7"), 9000)
+            .checkpoint(Selection(a, "1.5"), 5000)
+            .checkpoint(Selection(b, "2"), 10000, 10000, ended = true)
+        assertEquals("1.5", history.lastEpisode("a"))
+        assertEquals("2", history.lastEpisode("b"))
+        assertNull(history.lastEpisode("c"))
+        assertNull(history.copy(lastEpisodes = emptyMap(), lastPlayed = null).lastEpisode("a"))
+    }
+
     @Test fun progressCompletionAndReplay() {
         val episode = Selection(Show("a", null, "Title"), "4")
         val partial = LibraryState().checkpoint(episode, 5000, 20000)

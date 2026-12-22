@@ -100,10 +100,10 @@ internal fun Artwork(show: Show, modifier: Modifier, wide: Boolean = false) {
 }
 
 @Composable
-internal fun ProgrammeHero(show: Show, episode: String?, position: Long, open: () -> Unit, play: () -> Unit) {
+internal fun ProgrammeHero(show: Show, episode: String?, position: Long, open: () -> Unit, artwork: Modifier = Modifier, play: () -> Unit) {
     val theme = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val gutter = if (maxWidth >= 600.dp) 32.dp else 20.dp
+        val gutter = pageGutter(maxWidth)
         val landscape = maxWidth >= 640.dp && LocalDensity.current.fontScale < 1.6f
         val poster = show.banner == null && show.cover != null
         val artWidth = if (poster) 156.dp else (maxWidth * .46f).coerceAtMost(590.dp)
@@ -133,16 +133,16 @@ internal fun ProgrammeHero(show: Show, episode: String?, position: Long, open: (
         }
         if (landscape) {
             Row(panel.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
-                Artwork(show, Modifier.width(artWidth).heightIn(min = 232.dp).fillMaxHeight().clickable(onClick = open), wide = !poster)
+                Artwork(show, Modifier.width(artWidth).heightIn(min = 232.dp).fillMaxHeight().then(artwork).clickable(onClick = open), wide = !poster)
                 description(Modifier.weight(1f))
             }
         } else {
             Column(panel) {
                 if (poster) {
                     Box(Modifier.fillMaxWidth().background(theme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-                        Artwork(show, Modifier.width(128.dp).aspectRatio(2f / 3).clickable(onClick = open))
+                        Artwork(show, Modifier.width(128.dp).aspectRatio(2f / 3).then(artwork).clickable(onClick = open))
                     }
-                } else Artwork(show, Modifier.fillMaxWidth().aspectRatio(2.2f).clickable(onClick = open), wide = true)
+                } else Artwork(show, Modifier.fillMaxWidth().aspectRatio(2.2f).then(artwork).clickable(onClick = open), wide = true)
                 description(Modifier.fillMaxWidth())
             }
         }
@@ -150,12 +150,12 @@ internal fun ProgrammeHero(show: Show, episode: String?, position: Long, open: (
 }
 
 @Composable
-internal fun PosterRow(shows: List<Show>, columns: Int, gutter: androidx.compose.ui.unit.Dp, open: (Show) -> Unit) {
+internal fun PosterRow(shows: List<Show>, columns: Int, gutter: androidx.compose.ui.unit.Dp, artwork: @Composable (String) -> Modifier, open: (Show) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = gutter).padding(bottom = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         for (show in shows) {
             Column(Modifier.weight(1f).clickable { open(show) }) {
-                Artwork(show, Modifier.fillMaxWidth().aspectRatio(2f / 3).clip(RoundedCornerShape(8.dp)))
+                Artwork(show, Modifier.fillMaxWidth().aspectRatio(2f / 3).then(artwork(show.key)).clip(RoundedCornerShape(8.dp)))
                 Text(show.title, Modifier.padding(top = 8.dp), maxLines = 3, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelLarge)
             }

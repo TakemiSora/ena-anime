@@ -40,6 +40,8 @@ internal val LocalReduceMotion = compositionLocalOf { false }
 private fun reduceMotion() = LocalReduceMotion.current ||
     rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
 
+internal fun pageGutter(width: androidx.compose.ui.unit.Dp) = if (width >= 600.dp) 32.dp else 20.dp
+
 private enum class Tab { DISCOVER, SAVED, HISTORY }
 
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -184,8 +186,10 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                     Tab.HISTORY -> historyList
                                 }
                                 val home = tab == Tab.DISCOVER && query.isBlank()
-                                val gutter = if (pane >= 600.dp) 32.dp else 20.dp
-                                LazyColumn(Modifier.weight(1f), scroll, contentPadding = PaddingValues(if (home) 0.dp else gutter, 10.dp)) {
+                                val gutter = pageGutter(pane)
+                                Box(Modifier.weight(1f).fillMaxWidth()) {
+                                val emptySaved = tab == Tab.SAVED && saved.isEmpty()
+                                LazyColumn(Modifier.fillMaxSize(), scroll, contentPadding = PaddingValues(if (home) 0.dp else gutter, 10.dp)) {
                                     item {
                                         Column(Modifier.padding(horizontal = if (home) gutter else 0.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -237,7 +241,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                                 if (searchFocused && preferences.recent.isNotEmpty()) {
                                                     item { Box(Modifier.padding(horizontal = gutter)) { SectionTitle("Recently opened") } }
                                                     items(preferences.recent, key = { "recent-${it.key}" }) { show ->
-                                                        CatalogRow(show, Modifier, false, RoundedCornerShape(8.dp)) {
+                                                        CatalogRow(show, art(show.key), false, RoundedCornerShape(8.dp), Modifier.padding(horizontal = gutter), history = preferences) {
                                                             focus.clearFocus()
                                                             model.select(show)
                                                         }
@@ -246,7 +250,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                                 if (resumeShow != null && last != null) item("resume") {
                                                     val selection = Selection(resumeShow, last.substringAfterLast('/'))
                                                     ProgrammeHero(resumeShow, selection.number, preferences.positions[last] ?: 0L,
-                                                        { model.resume(selection) }) {
+                                                        { model.resume(selection) }, artwork = art(resumeShow.key)) {
                                                         pending = selection
                                                         model.resume(selection)
                                                     }
@@ -259,14 +263,14 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                                         }
                                                     }
                                                     is Results.Failed -> item {
-                                                        Text(feed.message, Modifier.padding(top = 20.dp))
-                                                        TextButton(model::refresh) { Text("Retry") }
+                                                        Text(feed.message, Modifier.padding(horizontal = gutter).padding(top = 20.dp))
+                                                        TextButton(model::refresh, Modifier.padding(horizontal = gutter)) { Text("Retry") }
                                                     }
                                                     is Results.Ready -> {
                                                         val hero = feed.shows.firstOrNull().takeIf { resumeShow == null }
                                                         val rows = feed.shows.filterNot { it.key == (hero ?: resumeShow)?.key }
                                                         if (hero != null) item("featured") {
-                                                            ProgrammeHero(hero, null, 0L, { model.select(hero) }, {})
+                                                            ProgrammeHero(hero, null, 0L, { model.select(hero) }, art(hero.key), {})
                                                         }
                                                         item {
                                                             Row(Modifier.fillMaxWidth().padding(horizontal = gutter), verticalAlignment = Alignment.CenterVertically) {
@@ -275,7 +279,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                                             }
                                                         }
                                                         items(rows.chunked(posterColumns)) { row ->
-                                                            PosterRow(row, posterColumns, gutter, model::select)
+                                                            PosterRow(row, posterColumns, gutter, { art(it) }, model::select)
                                                         }
                                                     }
                                                 }
@@ -296,7 +300,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                         }
                                         is Results.Ready -> {
                                             val rows = results.shows
-                                            item {
+                                            if (!emptySaved) item {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                                     Box(Modifier.weight(1f)) {
                                                         SectionTitle(when (tab) {
@@ -313,7 +317,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                                     Text("History is paused in Settings.", Modifier.padding(bottom = 12.dp))
                                                 }
                                             }
-                                            if (rows.isEmpty()) item {
+                                            if (rows.isEmpty() && !emptySaved) item {
                                                 Text(when (tab) {
                                                     Tab.DISCOVER -> "No matches. Try a different title."
                                                     Tab.SAVED -> "Save a series to find it here."
@@ -325,9 +329,11 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                                 CatalogRow(show, art(show.key),
                                                     chosen?.key == show.key, groupShape(i, rows.size),
                                                     Modifier.animateItem(fadeInSpec = effects, placementSpec = spatial, fadeOutSpec = effects),
+                                                    history = preferences.takeIf { tab == Tab.HISTORY },
                                                     remove = if (tab != Tab.HISTORY) null else ({
                                                         model.update { library ->
                                                             library.copy(recent = library.recent.filterNot { it.key == show.key },
+                                                                lastEpisodes = library.lastEpisodes - show.key,
                                                                 watched = library.watched.filterNot { it.startsWith("${show.key}/") }.toSet(),
                                                                 durations = library.durations.filterKeys { !it.startsWith("${show.key}/") },
                                                                 lastPlayed = library.lastPlayed?.takeUnless { it.startsWith("${show.key}/") },
@@ -340,6 +346,19 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                             }
                                         }
                                     }
+                                }
+                                if (emptySaved) {
+                                    Column(Modifier.align(Alignment.Center).padding(horizontal = gutter, vertical = 72.dp)
+                                        .verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Icon(Icons.Default.FavoriteBorder, null, Modifier.size(40.dp),
+                                            tint = MaterialTheme.colorScheme.primary)
+                                        Text("Tap the heart on a series to save it here.", Modifier.padding(vertical = 16.dp),
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                        Button({ navigate(Tab.DISCOVER); model.edit("") }, shape = MaterialTheme.shapes.medium) {
+                                            Text("Browse all")
+                                        }
+                                    }
+                                }
                                 }
                                 val tabStyle = if (LocalDensity.current.fontScale >= 1.6f)
                                     MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
@@ -391,7 +410,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                 title = { Text("Clear series history?") },
                 text = { Text("This also clears playback progress. Your saved series will stay in Saved.") },
                 confirmButton = { TextButton({
-                    model.update { it.copy(recent = emptyList(), positions = emptyMap(), durations = emptyMap(), watched = emptySet(), lastPlayed = null) }
+                    model.update { it.copy(recent = emptyList(), positions = emptyMap(), durations = emptyMap(), watched = emptySet(), lastEpisodes = emptyMap(), lastPlayed = null) }
                     clearHistory = false
                 }) { Text("Clear all") } },
                 dismissButton = { TextButton({ clearHistory = false }) { Text("Cancel") } })
@@ -461,17 +480,34 @@ private fun SectionTitle(title: String) {
 @Composable
 private fun CatalogRow(show: Show, art: Modifier,
                        selected: Boolean, shape: RoundedCornerShape, modifier: Modifier = Modifier,
-                       remove: (() -> Unit)? = null, open: () -> Unit) {
+                       history: LibraryState? = null, remove: (() -> Unit)? = null, open: () -> Unit) {
     val title = show.title
     val metadata = show.metadata
     Surface(onClick = open, modifier = modifier, shape = shape,
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             Artwork(show, Modifier.size(60.dp, 90.dp).then(art).clip(RoundedCornerShape(8.dp)))
             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = Bold)
                 if (metadata.isNotEmpty()) Text(metadata, style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                history?.lastEpisode(show.key)?.let { number ->
+                    val id = "${show.key}/$number"
+                    val position = history.positions[id]
+                    val duration = history.durations[id]
+                    val detail = when {
+                        id in history.watched -> "Watched · 100%"
+                        position == null -> null
+                        duration != null && duration > 0 -> {
+                            val percent = (100L * position / duration).coerceIn(0, 99)
+                            "${clockTime(position)} / ${clockTime(duration)} · $percent%"
+                        }
+                        else -> clockTime(position)
+                    }
+                    Text(listOfNotNull("Episode $number", detail).joinToString(" · "),
+                        Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.bodyMedium)
+                }
             }
             if (remove != null) {
                 IconButton(remove) { Icon(Icons.Default.Close, "Remove $title from history") }
@@ -491,7 +527,8 @@ private fun Details(show: Show, episodes: Episodes, history: LibraryState, artwo
     val numbers = state?.numbers.orEmpty()
     val resume = history.positions["${show.key}/${state?.number}"] ?: 0L
     val pin = LocalConfiguration.current.screenHeightDp > 500 && LocalDensity.current.fontScale < 1.5f
-    LazyColumn(contentPadding = PaddingValues(18.dp, 10.dp)) {
+    BoxWithConstraints {
+    LazyColumn(contentPadding = PaddingValues(pageGutter(maxWidth), 10.dp)) {
         item {
             Box(Modifier.fillMaxWidth().heightIn(max = 252.dp).aspectRatio(2.25f)) {
                 Artwork(show, Modifier.matchParentSize().then(artwork).clip(RoundedCornerShape(20.dp)), wide = true)
@@ -523,6 +560,7 @@ private fun Details(show: Show, episodes: Episodes, history: LibraryState, artwo
         if (state != null && numbers.isNotEmpty()) item {
             EpisodeCalendar(state, history, episodes::choose)
         }
+    }
     }
 }
 
@@ -646,7 +684,7 @@ internal val AudioMode.label get() = if (this == AudioMode.DUB) "Dub" else "Sub"
 private fun EpisodeOptions(state: EpisodeState, episodes: Episodes, resume: Long, play: () -> Unit, openDownloads: () -> Unit) {
     val optionHeight = (166 * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 10.dp)) {
-        Text(state.number?.let { "Episode $it audio" } ?: "Episodes",
+        Text("Series audio",
             style = MaterialTheme.typography.titleMedium, fontWeight = Bold,
             modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(10.dp))
