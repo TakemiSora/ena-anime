@@ -130,8 +130,9 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
         }
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).safeDrawingPadding()) {
             val wide = maxWidth >= 840.dp && LocalDensity.current.fontScale < 1.6f
-            val pane = if (wide && chosen != null) (maxWidth * .38f).coerceIn(320.dp, 400.dp) else maxWidth
-            val posterColumns = ((pane.value - 28) / (110 * LocalDensity.current.fontScale.coerceAtLeast(1f))).toInt().coerceIn(2, 7)
+            val pane = if (wide && chosen != null) (maxWidth * .4f).coerceIn(340.dp, 480.dp) else maxWidth
+            val posterWidth = if (pane >= 600.dp) 144 else 110
+            val posterColumns = ((pane.value - (if (pane >= 600.dp) 52 else 28)) / (posterWidth * LocalDensity.current.fontScale.coerceAtLeast(1f))).toInt().coerceIn(2, 9)
             val destination = remember(wide, chosen?.key) { if (wide) null else chosen }
             val reduced = reduceMotion()
             val navigation = remember(reduced, if (reduced) destination else null) {
@@ -274,7 +275,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                                             }
                                                         }
                                                         items(rows.chunked(posterColumns)) { row ->
-                                                            PosterRow(row, posterColumns, model::select)
+                                                            PosterRow(row, posterColumns, gutter, model::select)
                                                         }
                                                     }
                                                 }
@@ -359,12 +360,13 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                         }
                         val show = if (wide || (screen != null && screen.key == chosen?.key)) chosen else screen
                         if (show != null) {
-                            Box(Modifier.weight(1f)) {
+                            if (wide) VerticalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .1f))
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
                                 key(show.key) {
                                     val reveal = remember { androidx.compose.animation.core.Animatable(
                                         if (wide && !reduced) 0f else 1f) }
                                     LaunchedEffect(show.key) { reveal.animateTo(1f, effects) }
-                                    Box(Modifier.graphicsLayer {
+                                    Box(Modifier.widthIn(max = 860.dp).graphicsLayer {
                                         alpha = reveal.value
                                         translationX = 24.dp.toPx() * (1f - reveal.value)
                                     }) {
@@ -488,8 +490,8 @@ private fun Details(show: Show, episodes: Episodes, positions: Map<String, Long>
     val pin = LocalConfiguration.current.screenHeightDp > 500 && LocalDensity.current.fontScale < 1.5f
     LazyColumn(contentPadding = PaddingValues(18.dp, 10.dp)) {
         item {
-            Box(Modifier.fillMaxWidth().height(178.dp)) {
-                Artwork(show, Modifier.matchParentSize().then(artwork).clip(RoundedCornerShape(8.dp)), wide = true)
+            Box(Modifier.fillMaxWidth().heightIn(max = 252.dp).aspectRatio(2.25f)) {
+                Artwork(show, Modifier.matchParentSize().then(artwork).clip(RoundedCornerShape(20.dp)), wide = true)
                 Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     FilledIconButton(back, Modifier.size(48.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xCC181524), contentColor = Color.White)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                     val fill by animateFloatAsState(if (saved) 1f else 0f, tween(160), label = "Save fill")
@@ -564,8 +566,8 @@ internal fun EpisodeCalendar(state: EpisodeState, positions: Map<String, Long>, 
             }
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val columns = ((maxWidth.value + 6) / (54 * LocalDensity.current.fontScale.coerceAtLeast(1f)))
-                .toInt().coerceIn(2, 6)
+            val room = (maxWidth.value + 6) / LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val columns = if (room >= 544) 8 else (room / 54).toInt().coerceIn(2, 6)
             val reduced = reduceMotion()
             AnimatedContent(pages[page], transitionSpec = {
                 val shift = if (reduced) 0 else if (pages.indexOf(targetState) > pages.indexOf(initialState)) 1 else -1
@@ -578,6 +580,12 @@ internal fun EpisodeCalendar(state: EpisodeState, positions: Map<String, Long>, 
                         row.forEach { number ->
                             val active = state.number == number
                             val saved = positions["${state.show.key}/$number"]
+                            val stretch by animateFloatAsState(if (active) 1f else 0f,
+                                if (reduced) snap() else spring(dampingRatio = .65f, stiffness = 420f),
+                                label = "Episode selection")
+                            val tone by animateColorAsState(
+                                if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
+                                tween(if (reduced) 0 else 160), label = "Episode tile")
                             Surface(selected = active, onClick = { choose(number) },
                                 modifier = Modifier.weight(1f).heightIn(min = 52.dp).semantics {
                                     contentDescription = "Episode $number"
@@ -585,14 +593,18 @@ internal fun EpisodeCalendar(state: EpisodeState, positions: Map<String, Long>, 
                                         "Downloaded".takeIf { number in downloaded })
                                     if (info.isNotEmpty()) stateDescription = info.joinToString(", ")
                                 },
-                                shape = RoundedCornerShape(if (active) 12.dp else 8.dp),
-                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer) {
+                                shape = RoundedCornerShape(8.dp + 9.dp * stretch.coerceIn(0f, 1.1f)),
+                                color = tone, contentColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(number, style = MaterialTheme.typography.labelLarge, fontWeight = Bold)
                                     if (number in downloaded) Icon(androidx.compose.ui.res.painterResource(R.drawable.download),
                                         null, Modifier.align(Alignment.TopEnd).padding(2.dp).size(12.dp))
-                                    if (saved != null) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp)
-                                        .size(22.dp, 3.dp).background(if (active) LocalContentColor.current else MaterialTheme.colorScheme.primary, CircleShape))
+                                    // Only watched episodes keep a dot when the selection moves away.
+                                    val amount = stretch.coerceIn(0f, 1.12f)
+                                    Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp)
+                                        .size(5.dp + 19.dp * amount, 5.dp - 2.dp * amount)
+                                        .graphicsLayer { alpha = if (saved != null) 1f else (amount * 4).coerceIn(0f, 1f) }
+                                        .background(if (active) LocalContentColor.current else MaterialTheme.colorScheme.primary, CircleShape))
                                 }
                             }
                         }

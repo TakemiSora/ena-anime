@@ -495,6 +495,31 @@ class InterfaceTest {
         ui.onNodeWithText("Play episode 1").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
     }
 
+    @Test fun tabletResumeAndCalendar() {
+        val show = Show("demo", null, "The Last Train Across the Mountains")
+        val selection = androidx.compose.runtime.mutableStateOf("7")
+        val density = ui.activity.resources.displayMetrics.widthPixels / 900f
+        ui.runOnUiThread {
+            ui.activity.setContent {
+                CompositionLocalProvider(LocalDensity provides Density(density)) {
+                    AniTheme(false, true) {
+                        androidx.compose.foundation.layout.Column {
+                            ProgrammeHero(show, "7", 552000L, {}, {})
+                            EpisodeCalendar(EpisodeState(show, (1..24).map { it.toString() }, selection.value),
+                                mapOf("demo/7" to 552000L, "demo/8" to 23000L)) { selection.value = it }
+                        }
+                    }
+                }
+            }
+        }
+        ui.onNodeWithText("Continue watching").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Episode 7").assertIsSelected()
+        ui.onNodeWithContentDescription("Episode 8").performClick().assertIsSelected()
+        ui.onNodeWithContentDescription("Episode 7").assertIsNotSelected()
+        ui.onNodeWithContentDescription("Episode 24").assertIsDisplayed()
+        snapshot("tablet-calendar")
+    }
+
     @Test fun expanded() {
         layout(900, 1f, false)
         searchFor("Frieren")

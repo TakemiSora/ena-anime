@@ -75,6 +75,7 @@ internal fun DownloadLibrary(episodes: Episodes, positions: Map<String, Long>, c
         Surface(Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.safeDrawingPadding()) {
             val split = maxWidth >= 840.dp && androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.6f
+            val listWidth = (maxWidth * .4f).coerceIn(340.dp, 480.dp)
             Row {
             @Composable fun LibraryPane(details: Boolean, modifier: Modifier) {
             LazyColumn(modifier,
@@ -122,7 +123,7 @@ internal fun DownloadLibrary(episodes: Episodes, positions: Map<String, Long>, c
                 }
                 if (details) item {
                     val show = current.first().selection.show
-                    OfflineArt(current.first(), true, Modifier.fillMaxWidth().aspectRatio(2.2f).clip(MaterialTheme.shapes.small))
+                    OfflineArt(current.first(), true, Modifier.fillMaxWidth().heightIn(max = 252.dp).aspectRatio(2.25f).clip(MaterialTheme.shapes.extraLarge))
                     Text(show.title, Modifier.padding(top = 14.dp), style = MaterialTheme.typography.headlineMedium)
                     if (show.metadata.isNotBlank()) Text(show.metadata)
                     if (selected != null) {
@@ -164,7 +165,7 @@ internal fun DownloadLibrary(episodes: Episodes, positions: Map<String, Long>, c
             }
             }
             if (current.isEmpty() || split) LibraryPane(false,
-                if (split && current.isNotEmpty()) Modifier.width(360.dp) else Modifier.weight(1f))
+                if (split && current.isNotEmpty()) Modifier.width(listWidth) else Modifier.weight(1f))
             if (current.isNotEmpty()) key(series) { LibraryPane(true, Modifier.weight(1f)) }
             }
             }
