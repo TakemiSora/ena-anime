@@ -111,15 +111,15 @@ class InterfaceTest {
         waitForLabel("Episode 1 · Dub")
         ui.waitUntil(60000) { ui.onAllNodesWithTag("video-frame").fetchSemanticsNodes().isNotEmpty() }
         reveal()
-        ui.onNodeWithText("Pause").performClick()
-        val play = ui.onNodeWithText("Play").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        ui.onNodeWithContentDescription("Pause").performClick()
+        val play = ui.onNodeWithContentDescription("Play").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val center = ui.onNodeWithTag("player-controls").fetchSemanticsNode().boundsInRoot.center
         check((play.center - center).getDistance() < 2f)
         ui.onNodeWithContentDescription("Volume").performClick()
-        ui.onNodeWithText("Player volume · 0%").assertExists()
-        ui.onNodeWithText("Done").performClick()
+        ui.onNodeWithContentDescription("Player volume").assertExists()
+        ui.onNodeWithContentDescription("Volume").performClick()
         ui.onNodeWithContentDescription("Quality").performClick()
-        ui.onNodeWithText("Auto").performScrollTo().assertIsSelected()
+        ui.onNodeWithText("Auto · ", substring = true).performScrollTo().assertIsSelected()
         val quality = hasText("p", substring = true) and isSelectable() and
             SemanticsMatcher("resolution") {
                 it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)
@@ -129,15 +129,16 @@ class InterfaceTest {
         ui.onNodeWithText("Auto").performScrollTo().performClick()
         ui.onNodeWithText("Done").performClick()
         ui.onNodeWithContentDescription("Subtitles").performClick()
+        ui.onNodeWithTag("player-controls").assertDoesNotExist()
         ui.onNodeWithText("Off").performScrollTo().assertIsSelected()
         ui.onNodeWithText("Done").performClick()
-        ui.onNodeWithText("+10 s").performClick()
+        ui.onNodeWithContentDescription("Forward 10 seconds").performClick()
         ui.waitUntil(10000) {
             ui.onAllNodes(hasTestTag("elapsed") and hasText("0:1", substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
-        ui.onNodeWithText("−10 s").performClick()
-        ui.onNodeWithText("Play").performClick()
-        waitForLabel("Pause")
+        ui.onNodeWithContentDescription("Back 10 seconds").performClick()
+        ui.onNodeWithContentDescription("Play").performClick()
+        ui.onNodeWithContentDescription("Pause").assertIsDisplayed()
         ui.onNodeWithContentDescription("Audio track").performClick()
         ui.onNodeWithText("Original audio").performClick()
         waitForLabel("Episode 1 · Sub")
@@ -495,6 +496,19 @@ class InterfaceTest {
         ui.onNodeWithText("Play episode 1").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
     }
 
+    @Test fun continueBannerSelectsSavedEpisode() {
+        val model = fake { fixture.replace("number:1.5", "number:4") }
+        val show = Show("one", 154587, title)
+        ui.runOnUiThread {
+            model.update { it.opened(show).checkpoint(Selection(show, "4"), 8000L, 120000L) }
+            ui.activity.setContent { AniApp(model = model) }
+        }
+        waitForLabel("Continue watching")
+        ui.onNodeWithText("Episodes ›").performScrollTo().performClick()
+        waitForLabel("Episode 4 audio")
+        ui.onNodeWithContentDescription("Episode 4").performScrollTo().assertIsSelected()
+    }
+
     @Test fun tabletResumeAndCalendar() {
         val show = Show("demo", null, "The Last Train Across the Mountains")
         val selection = androidx.compose.runtime.mutableStateOf("7")
@@ -506,7 +520,9 @@ class InterfaceTest {
                         androidx.compose.foundation.layout.Column {
                             ProgrammeHero(show, "7", 552000L, {}, {})
                             EpisodeCalendar(EpisodeState(show, (1..24).map { it.toString() }, selection.value),
-                                mapOf("demo/7" to 552000L, "demo/8" to 23000L)) { selection.value = it }
+                                LibraryState(positions = mapOf("demo/7" to 552000L, "demo/8" to 230000L),
+                                    watched = (1..6).map { "demo/$it" }.toSet(),
+                                    durations = mapOf("demo/7" to 1440000L, "demo/8" to 1440000L))) { selection.value = it }
                         }
                     }
                 }

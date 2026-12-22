@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LibraryTest {
+    @Test fun progressCompletionAndReplay() {
+        val episode = Selection(Show("a", null, "Title"), "4")
+        val partial = LibraryState().checkpoint(episode, 5000, 20000)
+        assertEquals(20000L, partial.durations["a/4"])
+        val done = partial.checkpoint(episode, 20000, 20000, ended = true)
+        assertTrue("a/4" in done.watched)
+        assertTrue(done.positions.isEmpty())
+        assertNull(done.lastPlayed)
+        assertTrue(done.checkpoint(episode, 3000, 20000).watched.isEmpty())
+    }
+
     @Test fun episodeProgressAndSpecials() {
         val show = Show("a", null, "Title")
         val first = Selection(show, "1")

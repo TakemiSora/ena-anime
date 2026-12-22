@@ -54,7 +54,7 @@ internal fun DownloadButton(state: EpisodeState, episodes: Episodes, open: () ->
 }
 
 @Composable
-internal fun DownloadLibrary(episodes: Episodes, positions: Map<String, Long>, close: () -> Unit, play: (OfflineEpisode) -> Unit) {
+internal fun DownloadLibrary(episodes: Episodes, history: LibraryState, close: () -> Unit, play: (OfflineEpisode) -> Unit) {
     val library = downloads()
     val rows by library.items.collectAsStateWithLifecycle()
     val free by library.free.collectAsStateWithLifecycle()
@@ -68,7 +68,8 @@ internal fun DownloadLibrary(episodes: Episodes, positions: Map<String, Long>, c
     val ready = current.filter { it.source != null }
     val numbers = ready.map { it.selection.number }.distinct()
     var number by rememberSaveable(series) { mutableStateOf<String?>(null) }
-    val selected = number?.takeIf { it in numbers } ?: numbers.firstOrNull()
+    val savedNumber = history.lastPlayed?.takeIf { it.substringBeforeLast('/') == series }?.substringAfterLast('/')
+    val selected = number?.takeIf { it in numbers } ?: savedNumber?.takeIf { it in numbers } ?: numbers.firstOrNull()
     val back: () -> Unit = { if (current.isEmpty()) close() else series = null }
     LaunchedEffect(current.isEmpty()) { if (current.isEmpty()) series = null }
     Dialog(back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -128,13 +129,13 @@ internal fun DownloadLibrary(episodes: Episodes, positions: Map<String, Long>, c
                     if (show.metadata.isNotBlank()) Text(show.metadata)
                     if (selected != null) {
                         ready.filter { it.selection.number == selected }.forEach { episode ->
-                            val ms = positions["${show.key}/$selected"] ?: 0L
+                            val ms = history.positions["${show.key}/$selected"] ?: 0L
                             Button({ play(episode) }, Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 52.dp), shape = MaterialTheme.shapes.medium) {
                                 Text(if (ms > 0) "Resume $selected · ${episode.mode.label} · ${clockTime(ms)}"
                                     else "Play episode $selected · ${episode.mode.label}")
                             }
                         }
-                        EpisodeCalendar(EpisodeState(show, numbers, selected, loading = false), positions) { number = it }
+                        EpisodeCalendar(EpisodeState(show, numbers, selected, loading = false), history) { number = it }
                     }
                     Text("Manage episodes · ${size(current.sumOf { it.bytes })}", Modifier.padding(top = 16.dp),
                         style = MaterialTheme.typography.titleMedium)

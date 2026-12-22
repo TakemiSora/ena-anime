@@ -92,7 +92,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
         scope.launch { list.scrollToItem(0) }
     }
     AniTheme(dynamic, dark) {
-        if (downloadsOpen) DownloadLibrary(model.episodes, preferences.positions, { downloadsOpen = false }) { offline = it }
+        if (downloadsOpen) DownloadLibrary(model.episodes, preferences, { downloadsOpen = false }) { offline = it }
         offline?.let { item ->
             val selection = item.selection
             val adjacent = downloads.filter { it.source != null && it.selection.show.key == selection.show.key }
@@ -104,7 +104,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                     preferred = item.mode, loading = false), preferences.captionStyle,
                 { style -> model.update { it.copy(captionStyle = style) } },
                 preferences.positions["${selection.show.key}/${selection.number}"] ?: 0L,
-                { ms -> model.update { it.checkpoint(selection, ms) } },
+                { ms, duration, ended -> model.update { it.checkpoint(selection, ms, duration, ended) } },
                 numbers.getOrNull(index - 1), numbers.getOrNull(index + 1), { offline = null }, item) { number ->
                     offline = adjacent.filter { it.selection.number == number }.maxByOrNull { it.mode == item.mode }
                 }
@@ -124,7 +124,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                 PlayerScreen(selection, mode, model.episodes, muted, current,
                     preferences.captionStyle, { style -> model.update { it.copy(captionStyle = style) } },
                     preferences.positions["${current.show.key}/$number"] ?: 0L,
-                    { ms -> model.update { it.checkpoint(selection, ms) } },
+                    { ms, duration, ended -> model.update { it.checkpoint(selection, ms, duration, ended) } },
                     current.previousNumber, current.nextNumber, { playerShowKey = null })
             }
         }
@@ -246,7 +246,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                                 if (resumeShow != null && last != null) item("resume") {
                                                     val selection = Selection(resumeShow, last.substringAfterLast('/'))
                                                     ProgrammeHero(resumeShow, selection.number, preferences.positions[last] ?: 0L,
-                                                        { model.select(resumeShow) }) {
+                                                        { model.resume(selection) }) {
                                                         pending = selection
                                                         model.resume(selection)
                                                     }
@@ -328,6 +328,9 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                                     remove = if (tab != Tab.HISTORY) null else ({
                                                         model.update { library ->
                                                             library.copy(recent = library.recent.filterNot { it.key == show.key },
+                                                                watched = library.watched.filterNot { it.startsWith("${show.key}/") }.toSet(),
+                                                                durations = library.durations.filterKeys { !it.startsWith("${show.key}/") },
+                                                                lastPlayed = library.lastPlayed?.takeUnless { it.startsWith("${show.key}/") },
                                                                 positions = library.positions.filterKeys { !it.startsWith("${show.key}/") })
                                                         }
                                                     })) {
@@ -370,7 +373,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                         alpha = reveal.value
                                         translationX = 24.dp.toPx() * (1f - reveal.value)
                                     }) {
-                                    Details(show, model.episodes, preferences.positions, art(show.key), saved.any { it.key == show.key },
+                                    Details(show, model.episodes, preferences, art(show.key), saved.any { it.key == show.key },
                                         { playerShowKey = show.key }, { downloadsOpen = true },
                                         { model.select(null) }, { model.toggle(show) })
                                     }
@@ -388,7 +391,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                 title = { Text("Clear series history?") },
                 text = { Text("This also clears playback progress. Your saved series will stay in Saved.") },
                 confirmButton = { TextButton({
-                    model.update { it.copy(recent = emptyList(), positions = emptyMap()) }
+                    model.update { it.copy(recent = emptyList(), positions = emptyMap(), durations = emptyMap(), watched = emptySet(), lastPlayed = null) }
                     clearHistory = false
                 }) { Text("Clear all") } },
                 dismissButton = { TextButton({ clearHistory = false }) { Text("Cancel") } })
@@ -480,13 +483,13 @@ private fun CatalogRow(show: Show, art: Modifier,
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Details(show: Show, episodes: Episodes, positions: Map<String, Long>, artwork: Modifier, saved: Boolean,
+private fun Details(show: Show, episodes: Episodes, history: LibraryState, artwork: Modifier, saved: Boolean,
                     openPlayer: () -> Unit, openDownloads: () -> Unit,
                     back: () -> Unit, toggle: () -> Unit) {
     val live by episodes.state.collectAsStateWithLifecycle()
     val state = live?.takeIf { it.show.key == show.key }
     val numbers = state?.numbers.orEmpty()
-    val resume = positions["${show.key}/${state?.number}"] ?: 0L
+    val resume = history.positions["${show.key}/${state?.number}"] ?: 0L
     val pin = LocalConfiguration.current.screenHeightDp > 500 && LocalDensity.current.fontScale < 1.5f
     LazyColumn(contentPadding = PaddingValues(18.dp, 10.dp)) {
         item {
@@ -518,7 +521,7 @@ private fun Details(show: Show, episodes: Episodes, positions: Map<String, Long>
             else item { EpisodeOptions(state, episodes, resume, openPlayer, openDownloads) }
         }
         if (state != null && numbers.isNotEmpty()) item {
-            EpisodeCalendar(state, positions, episodes::choose)
+            EpisodeCalendar(state, history, episodes::choose)
         }
     }
 }
@@ -526,7 +529,7 @@ private fun Details(show: Show, episodes: Episodes, positions: Map<String, Long>
 private const val PAGE_SIZE = 24
 
 @Composable
-internal fun EpisodeCalendar(state: EpisodeState, positions: Map<String, Long>, choose: (String) -> Unit) {
+internal fun EpisodeCalendar(state: EpisodeState, history: LibraryState, choose: (String) -> Unit) {
     val files by (LocalContext.current.applicationContext as AniApplication).downloads.items.collectAsStateWithLifecycle()
     val downloaded = remember(files, state.show.key) {
         files.filter { it.source != null && it.selection.show.key == state.show.key }.map { it.selection.number }.toSet()
@@ -579,32 +582,51 @@ internal fun EpisodeCalendar(state: EpisodeState, positions: Map<String, Long>, 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         row.forEach { number ->
                             val active = state.number == number
-                            val saved = positions["${state.show.key}/$number"]
+                            val id = "${state.show.key}/$number"
+                            val saved = history.positions[id]
+                            val total = history.durations[id] ?: 0L
+                            val watched = id in history.watched
                             val stretch by animateFloatAsState(if (active) 1f else 0f,
                                 if (reduced) snap() else spring(dampingRatio = .65f, stiffness = 420f),
                                 label = "Episode selection")
                             val tone by animateColorAsState(
-                                if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
+                                when {
+                                    active -> MaterialTheme.colorScheme.primary
+                                    watched -> MaterialTheme.colorScheme.surfaceContainerLow
+                                    else -> MaterialTheme.colorScheme.surfaceContainer
+                                },
                                 tween(if (reduced) 0 else 160), label = "Episode tile")
                             Surface(selected = active, onClick = { choose(number) },
                                 modifier = Modifier.weight(1f).heightIn(min = 52.dp).semantics {
                                     contentDescription = "Episode $number"
-                                    val info = listOfNotNull(saved?.let { "Resume at ${clockTime(it)}" },
+                                    val info = listOfNotNull("Watched".takeIf { watched }, saved?.let { "Resume at ${clockTime(it)}" },
                                         "Downloaded".takeIf { number in downloaded })
                                     if (info.isNotEmpty()) stateDescription = info.joinToString(", ")
                                 },
                                 shape = RoundedCornerShape(8.dp + 9.dp * stretch.coerceIn(0f, 1.1f)),
-                                color = tone, contentColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface) {
+                                color = tone, contentColor = when {
+                                    active -> MaterialTheme.colorScheme.onPrimary
+                                    watched -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f)
+                                    else -> MaterialTheme.colorScheme.onSurface
+                                }) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(number, style = MaterialTheme.typography.labelLarge, fontWeight = Bold)
                                     if (number in downloaded) Icon(androidx.compose.ui.res.painterResource(R.drawable.download),
                                         null, Modifier.align(Alignment.TopEnd).padding(2.dp).size(12.dp))
-                                    // Only watched episodes keep a dot when the selection moves away.
-                                    val amount = stretch.coerceIn(0f, 1.12f)
-                                    Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp)
-                                        .size(5.dp + 19.dp * amount, 5.dp - 2.dp * amount)
-                                        .graphicsLayer { alpha = if (saved != null) 1f else (amount * 4).coerceIn(0f, 1f) }
-                                        .background(if (active) LocalContentColor.current else MaterialTheme.colorScheme.primary, CircleShape))
+                                    if (watched) Icon(Icons.Default.Check, null,
+                                        Modifier.align(Alignment.TopStart).padding(3.dp).size(13.dp))
+                                    if (saved != null) {
+                                        val ink = if (active) LocalContentColor.current else MaterialTheme.colorScheme.primary
+                                        val mark = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
+                                        if (total > 0) {
+                                            val fraction by animateFloatAsState((saved.toFloat() / total).coerceIn(0f, 1f),
+                                                if (reduced) snap() else tween(240), label = "Watch progress")
+                                            Box(mark.fillMaxWidth(.74f).height(4.dp).clip(CircleShape)
+                                                .background(ink.copy(alpha = .22f))) {
+                                                Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(ink, CircleShape))
+                                            }
+                                        } else Icon(Icons.Default.PlayArrow, null, mark.size(11.dp), tint = ink)
+                                    }
                                 }
                             }
                         }

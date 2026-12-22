@@ -120,7 +120,7 @@ private fun Pick(name: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 internal fun TrackOptions(
     section: String, choices: PlaybackChoices, style: CaptionStyle, preview: (CaptionStyle) -> Unit,
-    saveStyle: () -> Unit, player: Player, tracks: Tracks, mode: AudioMode, modes: Set<AudioMode>,
+    saveStyle: () -> Unit, player: Player, tracks: Tracks, videoHeight: Int, mode: AudioMode, modes: Set<AudioMode>,
     changeMode: (AudioMode) -> Unit, dismiss: () -> Unit, setVolume: (Float) -> Unit
 ) {
     var parameters by remember(player) { mutableStateOf(player.trackSelectionParameters) }
@@ -180,7 +180,7 @@ internal fun TrackOptions(
                         }
                         if (options.isEmpty()) {
                             Text(if (type == C.TRACK_TYPE_TEXT) "No selectable subtitles on this stream."
-                                else "Quality is controlled by the source.", Modifier.padding(vertical = 10.dp))
+                                else if (videoHeight > 0) "Auto · ${videoHeight}p" else "Quality is controlled by the source.", Modifier.padding(vertical = 10.dp))
                             continue
                         }
                         val disabled = type in parameters.disabledTrackTypes
@@ -198,7 +198,11 @@ internal fun TrackOptions(
                         }
                         Column(Modifier.selectableGroup()) {
                             if (type == C.TRACK_TYPE_TEXT) Pick("Off", disabled) { choose(null, true) }
-                            else Pick(if (type == C.TRACK_TYPE_VIDEO) "Auto" else "Default", override == null) { choose(null) }
+                            else Pick(when {
+                                type != C.TRACK_TYPE_VIDEO -> "Default"
+                                override == null && videoHeight > 0 -> "Auto · ${videoHeight}p"
+                                else -> "Auto"
+                            }, override == null) { choose(null) }
                             options.forEach { choice ->
                                 val selected = !disabled && if (override != null)
                                     override.mediaTrackGroup == choice.group.mediaTrackGroup && choice.index in override.trackIndices

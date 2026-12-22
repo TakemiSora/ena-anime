@@ -22,14 +22,25 @@ internal data class LibraryState(
     val dynamic: Boolean = false,
     val audio: AudioMode? = null,
     val positions: Map<String, Long> = emptyMap(),
+    val durations: Map<String, Long> = emptyMap(),
+    val watched: Set<String> = emptySet(),
     val lastPlayed: String? = null,
     val captionStyle: CaptionStyle = CaptionStyle()
 ) {
-    fun checkpoint(selection: Selection, ms: Long): LibraryState {
+    fun checkpoint(selection: Selection, ms: Long, duration: Long = 0L, ended: Boolean = false): LibraryState {
         if (!record) return this
         val key = "${selection.show.key}/${selection.number}"
-        return copy(lastPlayed = if (ms >= 1000) key else lastPlayed?.takeUnless { it == key },
-            positions = if (ms < 1000) positions - key else positions + (key to ms))
+        val partial = !ended && ms >= 1000
+        return copy(
+            lastPlayed = if (partial) key else lastPlayed?.takeUnless { it == key },
+            watched = when { ended -> watched + key; partial -> watched - key; else -> watched },
+            durations = when {
+                !partial -> durations - key
+                duration > 0 -> durations + (key to duration)
+                else -> durations
+            },
+            positions = if (partial) positions + (key to ms) else positions - key
+        )
     }
 
     fun opened(show: Show): LibraryState {
@@ -64,6 +75,8 @@ private val captionSizeKey = intPreferencesKey("captionSize")
 private val captionBottomKey = intPreferencesKey("captionBottom")
 private val dynamicKey = booleanPreferencesKey("dynamic")
 private val lastPlayedKey = stringPreferencesKey("lastPlayed")
+private val watchedKey = stringSetPreferencesKey("finishedEpisodes")
+private val durationsKey = stringSetPreferencesKey("episodeDurations")
 private val positionsKey = stringSetPreferencesKey("episodePositions")
 private val audioKey = stringPreferencesKey("audio")
 
@@ -98,6 +111,10 @@ private fun decode(prefs: Preferences): LibraryState {
             (prefs[captionBottomKey] ?: 8).coerceIn(0, 80)),
         dynamic = prefs[dynamicKey] ?: false,
         lastPlayed = prefs[lastPlayedKey],
+        watched = prefs[watchedKey].orEmpty(),
+        durations = prefs[durationsKey].orEmpty().associate {
+            it.substringBeforeLast(':') to (it.substringAfterLast(':').toLongOrNull() ?: 0L)
+        },
         positions = prefs[positionsKey].orEmpty().associate {
             it.substringBeforeLast(':') to (it.substringAfterLast(':').toLongOrNull() ?: 0L)
         },
@@ -117,6 +134,10 @@ internal class Library(file: File? = null) {
             val after = transform(before)
             if (before.shows != after.shows) prefs[favoritesKey] = encodeShows(after.shows)
             if (before.recent != after.recent) prefs[historyKey] = encodeShows(after.recent)
+            if (before.watched != after.watched) prefs[watchedKey] = after.watched
+            if (before.durations != after.durations) {
+                prefs[durationsKey] = after.durations.map { "${it.key}:${it.value}" }.toSet()
+            }
             if (before.positions != after.positions) {
                 prefs[positionsKey] = after.positions.map { (key, ms) -> "$key:$ms" }.toSet()
             }
