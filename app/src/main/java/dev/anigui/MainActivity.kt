@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val model = viewModel<SearchModel> {
                 SearchModel(createSavedStateHandle(), library = (application as AniApplication).library,
+                    downloads = { (application as AniApplication).downloads.items.value },
                     recommendations = Miruro()::airing, lookup = Miruro()::search)
             }
             AniApp(model = model)

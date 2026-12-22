@@ -19,6 +19,7 @@ internal data class LibraryState(
     val shows: List<Show> = emptyList(),
     val recent: List<Show> = emptyList(),
     val record: Boolean = true,
+    val downloadLimit: Int = 2,
     val dynamic: Boolean = false,
     val audio: AudioMode? = null,
     val positions: Map<String, Long> = emptyMap(),
@@ -83,6 +84,7 @@ private object RetireQueryHistory : DataMigration<Preferences> {
 private val recordKey = booleanPreferencesKey("record")
 private val captionSizeKey = intPreferencesKey("captionSize")
 private val captionBottomKey = intPreferencesKey("captionBottom")
+private val downloadLimitKey = intPreferencesKey("downloadLimit")
 private val dynamicKey = booleanPreferencesKey("dynamic")
 private val lastEpisodesKey = stringSetPreferencesKey("lastEpisodes")
 private val lastPlayedKey = stringPreferencesKey("lastPlayed")
@@ -120,6 +122,7 @@ private fun decode(prefs: Preferences): LibraryState {
         record = prefs[recordKey] ?: true,
         captionStyle = CaptionStyle((prefs[captionSizeKey] ?: 100).coerceIn(50, 200),
             (prefs[captionBottomKey] ?: 8).coerceIn(0, 80)),
+        downloadLimit = (prefs[downloadLimitKey] ?: 2).coerceIn(1, 10),
         dynamic = prefs[dynamicKey] ?: false,
         lastEpisodes = prefs[lastEpisodesKey].orEmpty().associate {
             it.substringBeforeLast('/') to it.substringAfterLast('/')
@@ -161,6 +164,7 @@ internal class Library(file: File? = null) {
             val last = after.lastPlayed
             if (last != null && last in after.positions) prefs[lastPlayedKey] = last else prefs.remove(lastPlayedKey)
             prefs[recordKey] = after.record
+            prefs[downloadLimitKey] = after.downloadLimit.coerceIn(1, 10)
             prefs[dynamicKey] = after.dynamic
             prefs[captionSizeKey] = after.captionStyle.size
             prefs[captionBottomKey] = after.captionStyle.bottom

@@ -75,13 +75,13 @@ internal fun PlayerScreen(
             onDispose { controller.show(bars) }
         }
         var volume by rememberSaveable { mutableFloatStateOf(if (muted) 0f else 1f) }
-        var sources by remember(selection, mode) { mutableStateOf(emptyList<Source>()) }
-        var attempt by remember(selection, mode) { mutableIntStateOf(0) }
+        var sources by remember(selection, mode, offline?.dir) { mutableStateOf(emptyList<Source>()) }
+        var attempt by remember(selection, mode, offline?.dir) { mutableIntStateOf(0) }
         var retry by remember { mutableIntStateOf(0) }
-        var error by remember(selection, mode) { mutableStateOf<String?>(null) }
+        var error by remember(selection, mode, offline?.dir) { mutableStateOf<String?>(null) }
         var position by rememberSaveable(selection) { mutableLongStateOf(resume) }
         var play by rememberSaveable(selection) { mutableStateOf(true) }
-        LaunchedEffect(selection, retry, mode, episode.loading) {
+        LaunchedEffect(selection, retry, mode, episode.loading, offline?.dir) {
             if (offline != null) {
                 sources = listOfNotNull(offline.source)
                 return@LaunchedEffect
@@ -125,7 +125,7 @@ internal fun PlayerScreen(
                     }
                     else -> key(source) {
                         Stream(source, offline, choices, style, { style = it }, { saveStyle(style) }, selection, close, muted, position, play, save, previous, next, chooseEpisode, options, { options = it },
-                            volume, { volume = it }, if (offline != null) setOf(mode) else episodes.state.value?.modes.orEmpty(), episodes::language,
+                            volume, { volume = it }, episode.modes, episodes::language,
                             { offset, playing ->
                             position = offset
                             play = playing

@@ -47,8 +47,10 @@ private enum class Tab { DISCOVER, SAVED, HISTORY }
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, muted: Boolean = false) {
-    val downloads by (LocalContext.current.applicationContext as AniApplication).downloads.items.collectAsStateWithLifecycle()
+    val transfers = (LocalContext.current.applicationContext as AniApplication).downloads
+    val downloads by transfers.items.collectAsStateWithLifecycle()
     val preferences by model.preferences.collectAsStateWithLifecycle()
+    LaunchedEffect(preferences.downloadLimit) { transfers.setLimit(preferences.downloadLimit) }
     val dynamic = preferences.dynamic
     val launchDownloads = (LocalContext.current as? MainActivity)?.intent?.getBooleanExtra("downloads", false) == true
     var downloadsOpen by rememberSaveable { mutableStateOf(launchDownloads) }
@@ -123,11 +125,13 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                 LaunchedEffect(Unit) { playerShowKey = null }
             } else {
                 val selection = Selection(current.show, number)
+                // Keep the active player on its original source if a download finishes mid-play.
+                val copy = remember(selection, mode, current.loading) { transfers.items.value.localCopy(selection, mode) }
                 PlayerScreen(selection, mode, model.episodes, muted, current,
                     preferences.captionStyle, { style -> model.update { it.copy(captionStyle = style) } },
                     preferences.positions["${current.show.key}/$number"] ?: 0L,
                     { ms, duration, ended -> model.update { it.checkpoint(selection, ms, duration, ended) } },
-                    current.previousNumber, current.nextNumber, { playerShowKey = null })
+                    current.previousNumber, current.nextNumber, { playerShowKey = null }, copy)
             }
         }
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).safeDrawingPadding()) {
@@ -197,7 +201,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                             Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primary) {
                                                 Icon(Icons.Default.PlayArrow, null, Modifier.size(36.dp).padding(4.dp))
                                             }
-                                            Text("ani-gui", Modifier.padding(start = 10.dp).weight(1f),
+                                            Text("Ena", Modifier.padding(start = 10.dp).weight(1f),
                                                 style = MaterialTheme.typography.headlineSmall, fontWeight = Bold)
                                             IconButton({ downloadsOpen = true }) {
                                                 Box(contentAlignment = Alignment.Center) {
@@ -410,7 +414,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
             }
             if (storageError) AlertDialog(onDismissRequest = { model.storageError.value = false },
                 title = { Text("Storage unavailable") },
-                text = { Text("Your changes may not be saved. Check device storage and reopen ani-gui.") },
+                text = { Text("Your changes may not be saved. Check device storage and reopen Ena.") },
                 confirmButton = { TextButton({ model.storageError.value = false }) { Text("OK") } })
             if (clearHistory) AlertDialog(onDismissRequest = { clearHistory = false },
                 title = { Text("Clear series history?") },
@@ -446,6 +450,13 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                     label = { Text(mode?.label ?: "Auto") })
                             }
                         }
+                        HorizontalDivider(Modifier.padding(vertical = 16.dp))
+                        var limit by remember(preferences.downloadLimit) { mutableIntStateOf(preferences.downloadLimit) }
+                        Text("Simultaneous downloads · $limit", fontWeight = Bold)
+                        Slider(limit.toFloat(), { limit = kotlin.math.round(it).toInt() },
+                            Modifier.semantics { contentDescription = "Simultaneous downloads" },
+                            valueRange = 1f..10f, steps = 8,
+                            onValueChangeFinished = { val count = limit; model.update { it.copy(downloadLimit = count) } })
                         if (BuildConfig.DEBUG) {
                             var loading by remember { mutableStateOf(false) }
                             TextButton({ loading = !loading }) {
@@ -718,24 +729,7 @@ private fun EpisodeOptions(state: EpisodeState, episodes: Episodes, resume: Long
                     Text("${state.preferred?.label} unavailable for this episode. Choose another language.",
                         Modifier.semantics { liveRegion = LiveRegionMode.Polite }.padding(bottom = 8.dp))
                 }
-                Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AudioMode.entries.filter { it in state.modes }.forEach { mode ->
-                        val selected = state.selectedMode == mode
-                        val radius by animateDpAsState(if (selected) 14.dp else 8.dp,
-                            MaterialTheme.motionScheme.fastSpatialSpec(), label = "Language corners")
-                        val tone by animateColorAsState(if (selected) MaterialTheme.colorScheme.secondaryContainer
-                            else MaterialTheme.colorScheme.surfaceContainer,
-                            MaterialTheme.motionScheme.fastEffectsSpec(), label = "Language tone")
-                        Surface(selected = selected, onClick = { episodes.language(mode) }, Modifier.weight(1f),
-                            shape = RoundedCornerShape(radius.coerceAtLeast(0.dp)),
-                            color = tone, contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface) {
-                            Row(Modifier.heightIn(min = 52.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                                if (selected) Icon(Icons.Default.Check, null)
-                                Text(mode.label, Modifier.padding(6.dp))
-                            }
-                        }
-                    }
-                }
+                SeriesAudio(state.modes, state.selectedMode, episodes::language)
                 Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(play, enabled = state.selectedMode != null, shape = RoundedCornerShape(14.dp),
@@ -748,6 +742,29 @@ private fun EpisodeOptions(state: EpisodeState, episodes: Episodes, resume: Long
                 }
                 Text("Available episodes (${state.numbers.size})", Modifier.padding(top = 16.dp),
                     style = MaterialTheme.typography.titleMedium, fontWeight = Bold)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun SeriesAudio(modes: Set<AudioMode>, choice: AudioMode?, select: (AudioMode) -> Unit) {
+    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        AudioMode.entries.filter { it in modes }.forEach { mode ->
+            val selected = choice == mode
+            val radius by animateDpAsState(if (selected) 14.dp else 8.dp,
+                MaterialTheme.motionScheme.fastSpatialSpec(), label = "Language corners")
+            val tone by animateColorAsState(if (selected) MaterialTheme.colorScheme.secondaryContainer
+                else MaterialTheme.colorScheme.surfaceContainer,
+                MaterialTheme.motionScheme.fastEffectsSpec(), label = "Language tone")
+            Surface(selected = selected, onClick = { select(mode) }, Modifier.weight(1f),
+                shape = RoundedCornerShape(radius.coerceAtLeast(0.dp)),
+                color = tone, contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface) {
+                Row(Modifier.heightIn(min = 52.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    if (selected) Icon(Icons.Default.Check, null)
+                    Text(mode.label, Modifier.padding(6.dp))
                 }
             }
         }

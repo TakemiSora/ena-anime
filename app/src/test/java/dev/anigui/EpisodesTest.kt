@@ -71,6 +71,21 @@ class EpisodesTest {
         assertEquals(AudioMode.SUB, episodes.state.value?.selectedMode)
     }
 
+    @Test fun downloadedModeWinsWhenOnlineAndWhenUnavailable() = runTest {
+        val copy = OfflineEpisode(java.io.File("test"), Selection(show, "2"), AudioMode.DUB,
+            source = Source(AudioMode.DUB, "https://example.org/copy", false, emptyMap()))
+        var connected = true
+        val episodes = Episodes(this, { if (connected) page else throw IOException() },
+            StandardTestDispatcher(testScheduler), downloads = { listOf(copy) })
+        for (online in listOf(true, false)) {
+            connected = online
+            episodes.open(show, AudioMode.SUB, "2")
+            advanceUntilIdle()
+            assertEquals(AudioMode.DUB, episodes.state.value?.selectedMode)
+            assertNull(episodes.state.value?.error)
+        }
+    }
+
     @Test fun malformedListCanRecover() = runTest {
         var calls = 0
         val episodes = Episodes(this, { if (++calls == 1) "invalid" else page },

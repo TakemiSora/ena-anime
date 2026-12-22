@@ -24,6 +24,7 @@ internal class SearchModel(
     private val handle: SavedStateHandle,
     watch: suspend (Selection) -> String = Miruro()::watch,
     private val library: Library = Library(),
+    downloads: () -> List<OfflineEpisode> = { emptyList() },
     private val recommendations: (suspend () -> List<Show>)? = null,
     private val lookup: suspend (String) -> List<Show>
 ) : ViewModel() {
@@ -75,7 +76,7 @@ internal class SearchModel(
         if (handle.get<Boolean>("submitted") == true) startSearch(state.value.query)
     }
 
-    val episodes = Episodes(viewModelScope, watch, onLanguage = { mode ->
+    val episodes = Episodes(viewModelScope, watch, downloads = downloads, onLanguage = { mode ->
         update { it.copy(audio = mode) }
     })
 

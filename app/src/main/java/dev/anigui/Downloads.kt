@@ -11,8 +11,6 @@ import androidx.media3.exoplayer.offline.*
 import androidx.media3.exoplayer.upstream.ParsingLoadable
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import org.json.*
 import java.io.File
 import java.io.IOException
@@ -24,13 +22,13 @@ internal data class OfflineEpisode(
     val source: Source? = null, val keys: List<StreamKey> = emptyList(), val pick: DownloadPick = DownloadPick()
 ) {
     val media get() = File(dir, "media")
-    val active get() = status in listOf("Queued", "Connecting", "Downloading")
+    val active get() = status in listOf("Queued", "Connecting", "Downloading", "Reconnecting")
     fun matches(s: Selection, m: AudioMode) = selection.show.key == s.show.key &&
         selection.number == s.number && mode == m
 
     fun store() {
         val json = JSONObject().put("id", selection.show.key).put("title", selection.show.title)
-            .put("number", selection.number).put("mode", mode.name)
+            .put("number", selection.number).put("mode", mode.name).put("paused", status == "Paused")
         with(selection.show) {
             json.put("format", format).put("year", year).put("count", episodeCount)
                 .put("cover", cover).put("banner", banner).put("aniId", aniListId)
@@ -56,7 +54,7 @@ private fun readEpisode(dir: File): OfflineEpisode {
         json.optInt("count").takeIf { it > 0 }, json.optString("cover").ifBlank { null },
         json.optString("banner").ifBlank { null }), json.getString("number"))
     val mode = AudioMode.valueOf(json.getString("mode"))
-    val item = OfflineEpisode(dir, selection, mode, "Interrupted", dir.walk().filter { it.isFile }.sumOf { it.length() },
+    val item = OfflineEpisode(dir, selection, mode, if (json.optBoolean("paused")) "Paused" else "Interrupted", dir.walk().filter { it.isFile }.sumOf { it.length() },
         pick = DownloadPick(json.optString("quality"), json.optString("audio"), json.optString("sub")))
     if (!json.has("uri") || !item.media.isDirectory) return item
     val captions = json.getJSONArray("captions")
@@ -73,10 +71,48 @@ private fun readEpisode(dir: File): OfflineEpisode {
 
 private const val RESERVE = 150L * 1024 * 1024
 
-// Application lifetime, with one transfer at a time and separate caches for independent deletion.
+// Admission changes affect queued work without interrupting transfers already writing to disk.
+internal class TransferSlots {
+    private data class State(val limit: Int = 2, val running: Int = 0)
+    private val state = MutableStateFlow(State())
+    fun limit(count: Int) = state.update { it.copy(limit = count.coerceIn(1, 10)) }
+
+    suspend fun <T> run(block: suspend () -> T): T {
+        while (true) {
+            val available = state.first { it.running < it.limit }
+            if (state.compareAndSet(available, available.copy(running = available.running + 1))) break
+        }
+        try {
+            currentCoroutineContext().ensureActive()
+            return block()
+        } finally {
+            state.update { it.copy(running = it.running - 1) }
+        }
+    }
+}
+
+internal suspend fun <T> retryNetwork(waiting: (Int) -> Unit, block: suspend () -> T): T {
+    var retries = 0
+    while (true) {
+        try {
+            return block()
+        } catch (failure: IOException) {
+            currentCoroutineContext().ensureActive()
+            if (retries == 5) throw failure
+            waiting(retries)
+            delay(1000L shl retries++)
+        }
+    }
+}
+
+internal fun List<OfflineEpisode>.localCopy(selection: Selection, mode: AudioMode) =
+    firstOrNull { it.source != null && it.matches(selection, mode) }
+
 internal class Downloads(private val root: File, private val notice: (OfflineEpisode, Boolean) -> Unit = { _, _ -> }) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val queue = Semaphore(1)
+    private val queue = TransferSlots()
+    fun setLimit(count: Int) = queue.limit(count)
+    private val streams = java.util.concurrent.ConcurrentHashMap<File, Source>()
     private val jobs = mutableMapOf<File, Job>()
     private val rows = MutableStateFlow<List<OfflineEpisode>>(emptyList())
     val items = rows.asStateFlow()
@@ -113,60 +149,100 @@ internal class Downloads(private val root: File, private val notice: (OfflineEpi
         job.start()
     }
 
+    private fun latest(item: OfflineEpisode) = rows.value.find { it.dir == item.dir } ?: item
+
+    // Wait for the previous writer to release SimpleCache before reopening or deleting it.
     @Synchronized
-    fun remove(item: OfflineEpisode, retry: Episodes? = null) {
+    private fun replace(item: OfflineEpisode, action: suspend (OfflineEpisode) -> Unit) {
         val previous = jobs[item.dir]
         previous?.cancel()
         val job = scope.launch(start = CoroutineStart.LAZY) {
-            previous?.join()
-            notice(item, true)
-            if (!item.dir.deleteRecursively()) {
-                publish(item.copy(status = "Could not delete", source = null))
-                return@launch
-            }
-            rows.update { list -> list.filterNot { it.dir == item.dir } }
-            free.value = root.usableSpace
-            if (retry != null) enqueue(item.selection, item.mode, retry, item.pick)
+            withContext(NonCancellable) { previous?.join() }
+            ensureActive()
+            rows.value.find { it.dir == item.dir }?.let { action(it) }
         }
         jobs[item.dir] = job
         job.invokeOnCompletion { synchronized(this) { jobs.remove(item.dir, job) } }
         job.start()
     }
 
+    fun pause(item: OfflineEpisode) = replace(item) { current ->
+        if (current.source == null) {
+            val paused = current.copy(status = "Paused", bytes = current.dir.walk().filter { it.isFile }.sumOf { it.length() })
+            current.dir.mkdirs()
+            try { paused.store() } catch (_: IOException) { /* Keep partial data available in this session. */ }
+            publish(paused)
+        }
+    }
+
+    fun resume(item: OfflineEpisode, episodes: Episodes) = replace(item) { current ->
+        if (current.source == null) {
+            val queued = current.copy(status = "Queued")
+            publish(queued)
+            transfer(queued, episodes)
+        }
+    }
+
+    fun remove(item: OfflineEpisode) = replace(item) { current ->
+        notice(current, true)
+        streams.remove(current.dir)
+        if (!current.dir.deleteRecursively()) {
+            publish(current.copy(status = "Could not delete", source = null))
+        } else {
+            rows.update { list -> list.filterNot { it.dir == current.dir } }
+            free.value = root.usableSpace
+        }
+    }
+
     private suspend fun transfer(item: OfflineEpisode, episodes: Episodes) {
         try {
             item.dir.mkdirs()
             item.store()
-            queue.withPermit {
+            queue.run {
                 publish(item.copy(status = "Connecting"))
                 val show = item.selection.show
                 for ((file, url) in listOf("cover" to show.cover, "banner" to show.banner)) {
-                    if (url?.startsWith("https://") != true) continue
+                    if (url?.startsWith("https://") != true || File(item.dir, file).isFile) continue
                     try {
                         val art = loadArt(url, if (file == "cover") 200 else 960) ?: continue
                         File(item.dir, file).outputStream().use { art.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, it) }
                     } catch (_: IOException) { }
                 }
-                for (video in episodes.resolve(item.selection, item.mode)) {
+                val ready = retryNetwork({ retry ->
+                    if (root.usableSpace < RESERVE) throw IOException()
+                    if (retry == 2) streams.remove(item.dir)
+                    publish(latest(item).copy(status = "Reconnecting"))
+                }) {
                     currentCoroutineContext().ensureActive()
-                    if (root.usableSpace < RESERVE) break
-                    try {
-                        val ready = download(item, video)
+                    val cached = streams[item.dir]
+                    val sources = if (cached != null) listOf(cached) else episodes.resolve(item.selection, item.mode)
+                    var result: OfflineEpisode? = null
+                    for (video in sources) {
                         currentCoroutineContext().ensureActive()
-                        ready.store()
-                        publish(ready)
-                        return
-                    } catch (_: IOException) {
-                        if (!item.media.deleteRecursively()) break
+                        if (root.usableSpace < RESERVE) throw IOException()
+                        streams[item.dir] = video
+                        try {
+                            result = download(item, video)
+                            break
+                        } catch (error: IOException) {
+                            // Keep completed spans. Retrying the same URL skips cached segments.
+                            if (latest(item).bytes > 0) throw error
+                            streams.remove(item.dir)
+                        }
                     }
+                    result ?: throw IOException()
                 }
-                throw IOException()
+                currentCoroutineContext().ensureActive()
+                ready.store()
+                streams.remove(item.dir)
+                publish(ready)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            item.media.deleteRecursively()
-            publish(item.copy(status = if (root.usableSpace < RESERVE) "Low storage" else "Download failed"))
+            currentCoroutineContext().ensureActive()
+            streams.remove(item.dir)
+            publish(latest(item).copy(status = if (root.usableSpace < RESERVE) "Low storage" else "Download failed"))
         }
     }
 

@@ -87,9 +87,11 @@ internal fun DownloadLibrary(episodes: Episodes, history: LibraryState, close: (
                 Modifier.sharedElement(rememberSharedContentState("offline-$id"), visibility)
     val current = groups[displayed].orEmpty().sortedBy { it.selection.number.toDoubleOrNull() ?: Double.MAX_VALUE }
     val ready = current.filter { it.source != null }
+    val transfers = current.filter { it.source == null }
     val numbers = ready.map { it.selection.number }.distinct()
     var number by rememberSaveable(displayed) { mutableStateOf<String?>(null) }
     val savedNumber = displayed?.let(history::lastEpisode)
+    var audio by rememberSaveable(displayed) { mutableStateOf(history.audio) }
     val selected = number?.takeIf { it in numbers } ?: savedNumber?.takeIf { it in numbers } ?: numbers.firstOrNull()
             Row {
             @Composable fun LibraryPane(details: Boolean, modifier: Modifier) {
@@ -133,6 +135,9 @@ internal fun DownloadLibrary(episodes: Episodes, history: LibraryState, close: (
                                     Text(it.status + (it.percent?.let { p -> " · $p%" } ?: ""))
                                 }
                             }
+                            IconButton({ remove = group }) {
+                                Icon(Icons.Default.Delete, "Delete all downloads for ${show.title}")
+                            }
                         }
                     }
                 }
@@ -142,23 +147,35 @@ internal fun DownloadLibrary(episodes: Episodes, history: LibraryState, close: (
                     Text(show.title, Modifier.padding(top = 14.dp), style = MaterialTheme.typography.headlineMedium)
                     if (show.metadata.isNotBlank()) Text(show.metadata)
                     if (selected != null) {
-                        ready.filter { it.selection.number == selected }.forEach { episode ->
-                            val ms = history.positions["${show.key}/$selected"] ?: 0L
-                            Button({ play(episode) }, Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 52.dp), shape = MaterialTheme.shapes.medium) {
-                                Text(if (ms > 0) "Resume $selected · ${episode.mode.label} · ${clockTime(ms)}"
-                                    else "Play episode $selected · ${episode.mode.label}")
+                        val copies = ready.filter { it.selection.number == selected }
+                        val episode = copies.firstOrNull { it.mode == audio } ?: copies.first()
+                        val ms = history.positions["${show.key}/$selected"] ?: 0L
+                        Text("Series audio", Modifier.padding(top = 16.dp, bottom = 10.dp),
+                            style = MaterialTheme.typography.titleMedium)
+                        SeriesAudio(copies.map { it.mode }.toSet(), episode.mode) { audio = it }
+                        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button({ play(episode) }, Modifier.weight(1f).heightIn(min = 56.dp), shape = MaterialTheme.shapes.medium) {
+                                Icon(Icons.Default.PlayArrow, null)
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (ms > 0) "Resume episode $selected · ${clockTime(ms)}" else "Play episode $selected")
+                            }
+                            FilledTonalIconButton({ remove = listOf(episode) }, Modifier.size(56.dp)) {
+                                Icon(Icons.Default.Delete, "Delete episode $selected · ${episode.mode.label}")
                             }
                         }
+                        Text(episode.trackSummary(), Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium)
+                        Text("Downloaded episodes (${numbers.size})", Modifier.padding(vertical = 16.dp),
+                            style = MaterialTheme.typography.titleMedium)
                         EpisodeCalendar(EpisodeState(show, numbers, selected, loading = false), history) { number = it }
                     }
-                    Text("Manage episodes · ${size(current.sumOf { it.bytes })}", Modifier.padding(top = 16.dp),
+                    if (transfers.isNotEmpty()) Text("Downloads in progress", Modifier.padding(top = 16.dp),
                         style = MaterialTheme.typography.titleMedium)
                 }
-                items(if (details) current else emptyList(), key = { it.dir.name }) { item ->
+                items(if (details) transfers else emptyList(), key = { it.dir.name }) { item ->
                     Card(Modifier.fillMaxWidth().animateItem(), shape = MaterialTheme.shapes.large) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            val labels = listOf(item.pick.quality, item.pick.audio, item.pick.subtitle).filter { it.isNotBlank() }
-                            if (labels.isNotEmpty()) Text(labels.joinToString(" · "))
+                            Text(item.trackSummary(), style = MaterialTheme.typography.bodyMedium)
                             Text("Episode ${item.selection.number} · ${item.mode.label} · ${size(item.bytes)}")
                             if (item.active) {
                                 val pct = item.percent
@@ -167,10 +184,14 @@ internal fun DownloadLibrary(episodes: Episodes, history: LibraryState, close: (
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(item.status + (item.percent?.let { " $it%" } ?: ""), Modifier.weight(1f))
-                                if (item.source != null) FilledTonalButton({ play(item) }) { Text("Play") }
-                                else if (!item.active) TextButton({ library.remove(item, episodes) }) { Text("Retry") }
-                                if (item.active) TextButton({ library.remove(item) }) { Text("Cancel") }
-                                else IconButton({ remove = listOf(item) }) {
+                                if (item.active) {
+                                    TextButton({ library.pause(item) }) { Text("Pause") }
+                                } else {
+                                    TextButton({ library.resume(item, episodes) }) {
+                                        Text(if (item.status in listOf("Paused", "Interrupted")) "Resume" else "Retry")
+                                    }
+                                }
+                                IconButton({ remove = listOf(item) }) {
                                     Icon(Icons.Default.Delete, "Delete episode ${item.selection.number}")
                                 }
                             }
@@ -189,7 +210,10 @@ internal fun DownloadLibrary(episodes: Episodes, history: LibraryState, close: (
         }
         if (remove.isNotEmpty()) AlertDialog({ remove = emptyList() },
             title = { Text("Delete ${remove.size} download${if (remove.size == 1) "" else "s"}?") },
-            text = { Text("This frees ${size(remove.sumOf { it.bytes })}. Watch progress will be kept.") },
+            text = {
+                val title = remove.map { it.selection.show.title }.distinct().singleOrNull()
+                Text(listOfNotNull(title, "This frees ${size(remove.sumOf { it.bytes })}. Watch progress will be kept.").joinToString("\n"))
+            },
             confirmButton = { TextButton({
                 remove.forEach { library.remove(it) }
                 remove = emptyList()
@@ -257,4 +281,11 @@ private fun OfflineArt(item: OfflineEpisode, wide: Boolean, modifier: Modifier) 
     if (art == null) Box(modifier.background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center) { Icon(Icons.Default.PlayArrow, null) }
     else Image(art.asImageBitmap(), null, modifier, contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+}
+
+internal fun OfflineEpisode.trackSummary(): String {
+    val quality = pick.quality.ifBlank { "Auto" }
+    val audio = pick.audio.ifBlank { "All available" }
+    val subtitles = pick.subtitle.ifBlank { "All available" }
+    return "Quality: $quality  ·  Audio: $audio  ·  Subtitles: $subtitles"
 }

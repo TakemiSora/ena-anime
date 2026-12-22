@@ -27,6 +27,7 @@ internal class Episodes(
     private val scope: CoroutineScope,
     private val watch: suspend (Selection) -> String,
     private val parser: CoroutineDispatcher = Dispatchers.Default,
+    private val downloads: () -> List<OfflineEpisode> = { emptyList() },
     private val onLanguage: (AudioMode) -> Unit = {}
 ) {
     private val mutable = MutableStateFlow<EpisodeState?>(null)
@@ -105,7 +106,15 @@ internal class Episodes(
                 current.copy(loading = false, error = message)
             }
             ensureActive()
-            mutable.value = outcome
+            val local = downloads().filter { it.source != null && it.selection.show.key == current.show.key }
+            val number = outcome.number ?: local.firstOrNull()?.selection?.number
+            val savedModes = local.filter { it.selection.number == number }.map { it.mode }
+            mutable.value = if (savedModes.isEmpty()) outcome else outcome.copy(
+                number = number, error = null,
+                numbers = outcome.numbers.ifEmpty { local.map { it.selection.number }.distinct().sortedBy { it.toDoubleOrNull() } },
+                modes = outcome.modes + savedModes,
+                preferred = outcome.preferred?.takeIf { it in savedModes } ?: savedModes.first()
+            )
         }
     }
 }
