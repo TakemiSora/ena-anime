@@ -188,7 +188,8 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                 val home = tab == Tab.DISCOVER && query.isBlank()
                                 val gutter = pageGutter(pane)
                                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                                val emptySaved = tab == Tab.SAVED && saved.isEmpty()
+                                val emptyHistory = tab == Tab.HISTORY && preferences.recent.isEmpty()
+                                val emptyLibrary = emptyHistory || (tab == Tab.SAVED && saved.isEmpty())
                                 LazyColumn(Modifier.fillMaxSize(), scroll, contentPadding = PaddingValues(if (home) 0.dp else gutter, 10.dp)) {
                                     item {
                                         Column(Modifier.padding(horizontal = if (home) gutter else 0.dp)) {
@@ -300,7 +301,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                         }
                                         is Results.Ready -> {
                                             val rows = results.shows
-                                            if (!emptySaved) item {
+                                            if (!emptyLibrary) item {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                                     Box(Modifier.weight(1f)) {
                                                         SectionTitle(when (tab) {
@@ -317,7 +318,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                                     Text("History is paused in Settings.", Modifier.padding(bottom = 12.dp))
                                                 }
                                             }
-                                            if (rows.isEmpty() && !emptySaved) item {
+                                            if (rows.isEmpty() && !emptyLibrary) item {
                                                 Text(when (tab) {
                                                     Tab.DISCOVER -> "No matches. Try a different title."
                                                     Tab.SAVED -> "Save a series to find it here."
@@ -347,12 +348,17 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                         }
                                     }
                                 }
-                                if (emptySaved) {
+                                if (emptyLibrary) {
                                     Column(Modifier.align(Alignment.Center).padding(horizontal = gutter, vertical = 72.dp)
                                         .verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Icon(Icons.Default.FavoriteBorder, null, Modifier.size(40.dp),
-                                            tint = MaterialTheme.colorScheme.primary)
-                                        Text("Tap the heart on a series to save it here.", Modifier.padding(vertical = 16.dp),
+                                        val icon = Modifier.size(40.dp)
+                                        val tint = MaterialTheme.colorScheme.primary
+                                        if (emptyHistory) {
+                                            Icon(androidx.compose.ui.res.painterResource(R.drawable.history), null, icon, tint)
+                                            if (!preferences.record) Text("History is paused in Settings.", Modifier.padding(top = 12.dp))
+                                        } else Icon(Icons.Default.FavoriteBorder, null, icon, tint)
+                                        Text(if (emptyHistory) "Open a series to see it here." else "Tap the heart on a series to save it here.",
+                                            Modifier.padding(vertical = 16.dp),
                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                                         Button({ navigate(Tab.DISCOVER); model.edit("") }, shape = MaterialTheme.shapes.medium) {
                                             Text("Browse all")

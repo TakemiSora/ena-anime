@@ -363,6 +363,8 @@ class InterfaceTest {
         searchFor("Frieren")
         ui.onNodeWithText("History").performClick().assertIsSelected()
         ui.onNodeWithText("Open a series to see it here.").assertIsDisplayed()
+        ui.onNodeWithText("Browse all").assertIsDisplayed()
+        snapshot("empty-history")
         ui.onNodeWithText("Discover").performClick()
         ui.onNodeWithText(title).performClick()
         ui.onNodeWithContentDescription("Save series").performClick()
