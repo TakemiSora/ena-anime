@@ -18,8 +18,8 @@ android {
     buildTypes {
         release {
             if (project.hasProperty('releasePreview')) {
-                applicationIdSuffix '.preview'
-                manifestPlaceholders = [appLabel: 'ani-gui Release']
+                applicationIdSuffix project.hasProperty('credits') ? '.credits' : '.preview'
+                manifestPlaceholders = [appLabel: project.hasProperty('credits') ? 'ani-gui Credits' : 'ani-gui Release']
                 signingConfig signingConfigs.debug
             }
         }

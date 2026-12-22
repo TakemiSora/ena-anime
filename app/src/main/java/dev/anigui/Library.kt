@@ -22,12 +22,14 @@ internal data class LibraryState(
     val dynamic: Boolean = false,
     val audio: AudioMode? = null,
     val positions: Map<String, Long> = emptyMap(),
+    val lastPlayed: String? = null,
     val captionStyle: CaptionStyle = CaptionStyle()
 ) {
     fun checkpoint(selection: Selection, ms: Long): LibraryState {
         if (!record) return this
         val key = "${selection.show.key}/${selection.number}"
-        return copy(positions = if (ms < 1000) positions - key else positions + (key to ms))
+        return copy(lastPlayed = if (ms >= 1000) key else lastPlayed?.takeUnless { it == key },
+            positions = if (ms < 1000) positions - key else positions + (key to ms))
     }
 
     fun opened(show: Show): LibraryState {
@@ -61,6 +63,7 @@ private val recordKey = booleanPreferencesKey("record")
 private val captionSizeKey = intPreferencesKey("captionSize")
 private val captionBottomKey = intPreferencesKey("captionBottom")
 private val dynamicKey = booleanPreferencesKey("dynamic")
+private val lastPlayedKey = stringPreferencesKey("lastPlayed")
 private val positionsKey = stringSetPreferencesKey("episodePositions")
 private val audioKey = stringPreferencesKey("audio")
 
@@ -94,6 +97,7 @@ private fun decode(prefs: Preferences): LibraryState {
         captionStyle = CaptionStyle((prefs[captionSizeKey] ?: 100).coerceIn(50, 200),
             (prefs[captionBottomKey] ?: 8).coerceIn(0, 80)),
         dynamic = prefs[dynamicKey] ?: false,
+        lastPlayed = prefs[lastPlayedKey],
         positions = prefs[positionsKey].orEmpty().associate {
             it.substringBeforeLast(':') to (it.substringAfterLast(':').toLongOrNull() ?: 0L)
         },
@@ -116,6 +120,8 @@ internal class Library(file: File? = null) {
             if (before.positions != after.positions) {
                 prefs[positionsKey] = after.positions.map { (key, ms) -> "$key:$ms" }.toSet()
             }
+            val last = after.lastPlayed
+            if (last != null && last in after.positions) prefs[lastPlayedKey] = last else prefs.remove(lastPlayedKey)
             prefs[recordKey] = after.record
             prefs[dynamicKey] = after.dynamic
             prefs[captionSizeKey] = after.captionStyle.size

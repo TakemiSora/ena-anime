@@ -4,10 +4,10 @@ import android.view.SurfaceView
 import androidx.media3.datasource.cache.*
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
@@ -305,10 +305,15 @@ private fun Stream(
                     overlay.setCues(displayCues)
                 }
             }
-            if (buffering) CircularProgressIndicator(color = Color.White)
+            var waiting by remember { mutableStateOf(false) }
+            LaunchedEffect(buffering) {
+                if (buffering) delay(300)
+                waiting = buffering
+            }
+            if (waiting && buffering) CircularProgressIndicator(color = Color.White)
         }
         androidx.compose.animation.AnimatedVisibility(controls, Modifier.fillMaxSize(),
-            enter = fadeIn(), exit = fadeOut()) {
+            enter = fadeIn(tween(150)), exit = fadeOut(tween(120))) {
                 Box(Modifier.fillMaxSize().testTag("player-controls")
                     .background(Brush.verticalGradient(listOf(Color(0x99000000), Color(0x33000000), Color(0xBC000000))))) {
                     Row(Modifier.align(Alignment.TopStart).fillMaxWidth().safeDrawingPadding()
@@ -326,15 +331,15 @@ private fun Stream(
                     val playPress = remember { MutableInteractionSource() }
                     val pressed by playPress.collectIsPressedAsState()
                     val stretch by animateFloatAsState(if (pressed) 1f else 0f,
-                        MaterialTheme.motionScheme.fastSpatialSpec(), label = "Transport stretch")
-                    val neighbor = Modifier.width(side - (side - 48.dp) * stretch.coerceIn(0f, 1f)).height(side)
+                        tween(if (pressed) 110 else 210), label = "Transport stretch")
+                    val neighbor = Modifier.size(side)
                     Row(Modifier.align(Alignment.Center).widthIn(max = 350.dp).fillMaxWidth()
-                        .padding(horizontal = 16.dp - 10.dp * stretch.coerceIn(0f, 1f)),
+                        .padding(horizontal = 16.dp - 12.dp * stretch),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         EpisodeSkip(previous, true, neighbor, choose)
                         Button(onClick = {
                             player?.let { if (ended) { it.seekTo(0); it.play() } else if (playing) it.pause() else it.play() }
-                        }, interactionSource = playPress,
+                        }, interactionSource = playPress, shape = RoundedCornerShape(14.dp + 10.dp * stretch),
                             modifier = Modifier.weight(1f).height(side),
                             contentPadding = PaddingValues(horizontal = 4.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -404,7 +409,6 @@ private fun Stream(
         player?.let { engine ->
             for ((name, _) in playerTools) {
                 val isVolume = name == "Volume"
-                val origin = if (horizontalTools) TransformOrigin(.8f, 0f) else TransformOrigin(1f, .5f)
                 val panel = when {
                     horizontalTools -> Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 116.dp)
                     compact -> Modifier.align(Alignment.TopEnd).safeDrawingPadding()
@@ -413,10 +417,12 @@ private fun Stream(
                         .padding(end = 64.dp, top = if (isVolume) 153.dp else 0.dp)
                 }
                 androidx.compose.animation.AnimatedVisibility(options == name, panel,
-                    enter = fadeIn() + if (!isVolume) slideInHorizontally(
-                        MaterialTheme.motionScheme.fastSpatialSpec()) { it / 3 } else scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(),
-                        initialScale = .68f, transformOrigin = origin),
-                    exit = fadeOut() + if (!isVolume) slideOutHorizontally { it / 3 } else scaleOut(targetScale = .8f, transformOrigin = origin)) {
+                    enter = fadeIn(tween(140)) + if (isVolume)
+                        expandHorizontally(tween(180), expandFrom = Alignment.End)
+                    else slideInHorizontally(tween(180)) { it / 3 },
+                    exit = fadeOut(tween(120)) + if (isVolume)
+                        shrinkHorizontally(tween(140), shrinkTowards = Alignment.End)
+                    else slideOutHorizontally(tween(140)) { it / 3 }) {
                     TrackOptions(name, choices, style, preview, saveStyle, engine, tracks, source.mode, modes, { selected ->
                         progress(engine.currentPosition.coerceAtLeast(0L), engine.playWhenReady)
                         changeMode(selected)
@@ -436,7 +442,7 @@ private fun EpisodeSkip(number: String?, previous: Boolean, modifier: Modifier, 
         Spacer(modifier)
         return
     }
-    FilledIconButton({ choose(number) }, modifier, colors = IconButtonDefaults.filledIconButtonColors(
+    FilledIconButton({ choose(number) }, modifier, shape = RoundedCornerShape(16.dp), colors = IconButtonDefaults.filledIconButtonColors(
         containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .9f),
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer)) {
         Icon(androidx.compose.ui.res.painterResource(R.drawable.skip_next),

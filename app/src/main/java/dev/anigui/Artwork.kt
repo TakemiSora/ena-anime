@@ -7,8 +7,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -100,32 +100,47 @@ internal fun Artwork(show: Show, modifier: Modifier, wide: Boolean = false) {
 }
 
 @Composable
-internal fun Featured(shows: List<Show>, open: (Show) -> Unit) {
-    val pager = rememberPagerState { shows.size }
-    HorizontalPager(pager, pageSpacing = 12.dp, modifier = Modifier.padding(top = 18.dp)) { page ->
-        val show = shows[page]
-        Box(Modifier.fillMaxWidth().heightIn(min = 212.dp).clip(RoundedCornerShape(30.dp))
-            .clickable { open(show) }) {
-            Artwork(show, Modifier.matchParentSize(), wide = true)
-            Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                listOf(Color.Transparent, Color(0x44120B22), Color(0xF5120B22)))))
-            Surface(Modifier.padding(16.dp), color = Color(0xCC19132A), shape = CircleShape) {
-                Text("Featured", Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                    color = Color.White, style = MaterialTheme.typography.labelLarge)
+internal fun ProgrammeHero(show: Show, episode: String?, position: Long, open: () -> Unit, play: () -> Unit) {
+    val theme = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
+        val posterOnly = show.banner == null && show.cover != null
+        if (!posterOnly) Artwork(show, Modifier.fillMaxWidth().aspectRatio(2.2f).clickable(onClick = open), wide = true)
+        Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (posterOnly) {
+                Artwork(show, Modifier.width(102.dp).aspectRatio(2f / 3).clip(RoundedCornerShape(8.dp)))
+                Spacer(Modifier.width(16.dp))
             }
-            Column(Modifier.align(Alignment.BottomStart).padding(start = 18.dp, end = 18.dp, top = 70.dp, bottom = 18.dp)) {
-                Text(show.title, color = Color.White, style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                if (show.metadata.isNotBlank()) Text(show.metadata, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+            Column(Modifier.weight(1f)) {
+                Text(if (episode == null) "Featured" else "Continue watching",
+                    style = MaterialTheme.typography.labelMedium, color = theme.onSurfaceVariant)
+                Text(show.title, Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.headlineMedium)
+                val info = if (episode == null) show.metadata else "Episode $episode   ·   ${clockTime(position)}"
+                if (info.isNotBlank()) Text(info, style = MaterialTheme.typography.bodyMedium, color = theme.onSurfaceVariant)
             }
+        }
+        Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(if (episode == null) open else play, Modifier.weight(1f).heightIn(min = 50.dp),
+                shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(10.dp)) {
+                if (episode != null) Icon(Icons.Default.PlayArrow, null)
+                Text(if (episode == null) "View series" else " Resume episode $episode")
+            }
+            if (episode != null) TextButton(open) { Text("Episodes ›") }
         }
     }
-    if (shows.size > 1) Row(Modifier.fillMaxWidth().padding(top = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)) {
-        repeat(shows.size) {
-            val active = it == pager.currentPage
-            Spacer(Modifier.size(if (active) 20.dp else 6.dp, 6.dp).background(
-                if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, CircleShape))
+}
+
+@Composable
+internal fun PosterRow(shows: List<Show>, columns: Int, open: (Show) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        for (show in shows) {
+            Column(Modifier.weight(1f).clickable { open(show) }) {
+                Artwork(show, Modifier.fillMaxWidth().aspectRatio(2f / 3).clip(RoundedCornerShape(8.dp)))
+                Text(show.title, Modifier.padding(top = 8.dp), maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelLarge)
+            }
         }
+        repeat(columns - shows.size) { Spacer(Modifier.weight(1f)) }
     }
 }
