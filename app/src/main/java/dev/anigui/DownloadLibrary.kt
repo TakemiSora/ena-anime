@@ -1,5 +1,9 @@
 package dev.anigui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+
 import android.text.format.Formatter
 import androidx.compose.foundation.*
 import androidx.compose.ui.draw.clip
@@ -53,8 +57,9 @@ internal fun DownloadButton(state: EpisodeState, episodes: Episodes, open: () ->
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-internal fun DownloadLibrary(episodes: Episodes, positions: Map<String, Long>, close: () -> Unit, play: (OfflineEpisode) -> Unit) {
+internal fun DownloadLibrary(episodes: Episodes, history: LibraryState, close: () -> Unit, play: (OfflineEpisode) -> Unit) {
     val library = downloads()
     val rows by library.items.collectAsStateWithLifecycle()
     val free by library.free.collectAsStateWithLifecycle()
@@ -64,26 +69,41 @@ internal fun DownloadLibrary(episodes: Episodes, positions: Map<String, Long>, c
     LaunchedEffect(Unit) { library.refresh() }
     var series by rememberSaveable { mutableStateOf<String?>(null) }
     val groups = rows.groupBy { it.selection.show.key }
-    val current = groups[series].orEmpty().sortedBy { it.selection.number.toDoubleOrNull() ?: Double.MAX_VALUE }
-    val ready = current.filter { it.source != null }
-    val numbers = ready.map { it.selection.number }.distinct()
-    var number by rememberSaveable(series) { mutableStateOf<String?>(null) }
-    val selected = number?.takeIf { it in numbers } ?: numbers.firstOrNull()
-    val back: () -> Unit = { if (current.isEmpty()) close() else series = null }
-    LaunchedEffect(current.isEmpty()) { if (current.isEmpty()) series = null }
+    val hasSeries = series in groups
+    val back: () -> Unit = { if (!hasSeries) close() else series = null }
+    LaunchedEffect(hasSeries) { if (!hasSeries) series = null }
     Dialog(back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
-            LazyColumn(Modifier.safeDrawingPadding().widthIn(max = 680.dp),
-                contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            BoxWithConstraints(Modifier.safeDrawingPadding()) {
+            val split = maxWidth >= 840.dp && androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.6f
+            val available = maxWidth
+            val listWidth = (maxWidth * .4f).coerceIn(340.dp, 480.dp)
+            val listState = rememberLazyListState()
+            SharedTransitionLayout {
+            AnimatedContent(if (split) null else series, label = "Offline series") { screen ->
+            val visibility = this
+            val displayed = if (split) series else screen
+            @Composable fun art(id: String) = if (split) Modifier else
+                Modifier.sharedElement(rememberSharedContentState("offline-$id"), visibility)
+    val current = groups[displayed].orEmpty().sortedBy { it.selection.number.toDoubleOrNull() ?: Double.MAX_VALUE }
+    val ready = current.filter { it.source != null }
+    val numbers = ready.map { it.selection.number }.distinct()
+    var number by rememberSaveable(displayed) { mutableStateOf<String?>(null) }
+    val savedNumber = displayed?.let(history::lastEpisode)
+    val selected = number?.takeIf { it in numbers } ?: savedNumber?.takeIf { it in numbers } ?: numbers.firstOrNull()
+            Row {
+            @Composable fun LibraryPane(details: Boolean, modifier: Modifier) {
+            LazyColumn(modifier, state = if (details) rememberLazyListState() else listState,
+                contentPadding = PaddingValues(pageGutter(if (!split || current.isEmpty()) available else if (details) available - listWidth else listWidth), 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                        Text(if (current.isEmpty()) "Downloads" else "Offline episodes", style = MaterialTheme.typography.headlineMedium)
+                        IconButton(if (split && !details) close else back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                        Text(if (!details) "Downloads" else "Offline episodes", style = MaterialTheme.typography.headlineMedium)
                     }
                 }
-                if (current.isEmpty()) item {
+                if (!details) item {
                     Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                         Column(Modifier.padding(20.dp)) {
                             Text("${size(rows.sumOf { it.bytes })} used", style = MaterialTheme.typography.headlineSmall)
                             Text("${size(free)} available on device")
@@ -97,13 +117,15 @@ internal fun DownloadLibrary(episodes: Episodes, positions: Map<String, Long>, c
                     Text("Tap the download arrow next to Play on an episode to watch it offline.",
                         Modifier.padding(16.dp))
                 }
-                if (current.isEmpty()) items(groups.values.toList(), key = { it.first().selection.show.key }) { group ->
+                if (!details) items(groups.values.toList(), key = { it.first().selection.show.key }) { group ->
                     val first = group.first()
                     val show = first.selection.show
                     Card(onClick = { series = show.key }, modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.large) {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OfflineArt(first, false, Modifier.size(72.dp, 98.dp).clip(MaterialTheme.shapes.medium))
+                        colors = CardDefaults.cardColors(containerColor = if (series == show.key)
+                            MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface),
+                        shape = MaterialTheme.shapes.medium) {
+                        Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OfflineArt(first, false, Modifier.size(68.dp, 102.dp).then(art(show.key)).clip(MaterialTheme.shapes.small))
                             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                                 Text(show.title, style = MaterialTheme.typography.titleMedium)
                                 Text("${group.count { it.source != null }} ready · ${size(group.sumOf { it.bytes })}")
@@ -114,25 +136,25 @@ internal fun DownloadLibrary(episodes: Episodes, positions: Map<String, Long>, c
                         }
                     }
                 }
-                if (current.isNotEmpty()) item {
+                if (details) item {
                     val show = current.first().selection.show
-                    OfflineArt(current.first(), true, Modifier.fillMaxWidth().height(178.dp).clip(MaterialTheme.shapes.extraLarge))
+                    OfflineArt(current.first(), true, Modifier.fillMaxWidth().heightIn(max = 252.dp).aspectRatio(2.25f).then(art(show.key)).clip(MaterialTheme.shapes.extraLarge))
                     Text(show.title, Modifier.padding(top = 14.dp), style = MaterialTheme.typography.headlineMedium)
                     if (show.metadata.isNotBlank()) Text(show.metadata)
                     if (selected != null) {
                         ready.filter { it.selection.number == selected }.forEach { episode ->
-                            val ms = positions["${show.key}/$selected"] ?: 0L
-                            Button({ play(episode) }, Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                            val ms = history.positions["${show.key}/$selected"] ?: 0L
+                            Button({ play(episode) }, Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 52.dp), shape = MaterialTheme.shapes.medium) {
                                 Text(if (ms > 0) "Resume $selected · ${episode.mode.label} · ${clockTime(ms)}"
                                     else "Play episode $selected · ${episode.mode.label}")
                             }
                         }
-                        EpisodeCalendar(EpisodeState(show, numbers, selected, loading = false), positions) { number = it }
+                        EpisodeCalendar(EpisodeState(show, numbers, selected, loading = false), history) { number = it }
                     }
                     Text("Manage episodes · ${size(current.sumOf { it.bytes })}", Modifier.padding(top = 16.dp),
                         style = MaterialTheme.typography.titleMedium)
                 }
-                items(current, key = { it.dir.name }) { item ->
+                items(if (details) current else emptyList(), key = { it.dir.name }) { item ->
                     Card(Modifier.fillMaxWidth().animateItem(), shape = MaterialTheme.shapes.large) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             val labels = listOf(item.pick.quality, item.pick.audio, item.pick.subtitle).filter { it.isNotBlank() }
@@ -155,6 +177,14 @@ internal fun DownloadLibrary(episodes: Episodes, positions: Map<String, Long>, c
                         }
                     }
                 }
+            }
+            }
+            if (current.isEmpty() || split) LibraryPane(false,
+                if (split && current.isNotEmpty()) Modifier.width(listWidth) else Modifier.weight(1f))
+            if (current.isNotEmpty()) key(displayed) { LibraryPane(true, Modifier.weight(1f)) }
+            }
+            }
+            }
             }
         }
         if (remove.isNotEmpty()) AlertDialog({ remove = emptyList() },

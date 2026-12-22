@@ -22,12 +22,35 @@ internal data class LibraryState(
     val dynamic: Boolean = false,
     val audio: AudioMode? = null,
     val positions: Map<String, Long> = emptyMap(),
+    val durations: Map<String, Long> = emptyMap(),
+    val watched: Set<String> = emptySet(),
+    val lastEpisodes: Map<String, String> = emptyMap(),
+    val lastPlayed: String? = null,
     val captionStyle: CaptionStyle = CaptionStyle()
 ) {
-    fun checkpoint(selection: Selection, ms: Long): LibraryState {
+    fun lastEpisode(series: String): String? {
+        lastEpisodes[series]?.let { return it }
+        val prefix = "$series/"
+        lastPlayed?.takeIf { it.startsWith(prefix) }?.let { return it.removePrefix(prefix) }
+        // Older versions only recorded the global last play and unordered progress.
+        return (positions.keys + watched).singleOrNull { it.startsWith(prefix) }?.removePrefix(prefix)
+    }
+
+    fun checkpoint(selection: Selection, ms: Long, duration: Long = 0L, ended: Boolean = false): LibraryState {
         if (!record) return this
         val key = "${selection.show.key}/${selection.number}"
-        return copy(positions = if (ms < 1000) positions - key else positions + (key to ms))
+        val partial = !ended && ms >= 1000
+        return copy(
+            lastEpisodes = if (partial || ended) lastEpisodes + (selection.show.key to selection.number) else lastEpisodes,
+            lastPlayed = if (partial) key else lastPlayed?.takeUnless { it == key },
+            watched = when { ended -> watched + key; partial -> watched - key; else -> watched },
+            durations = when {
+                !partial -> durations - key
+                duration > 0 -> durations + (key to duration)
+                else -> durations
+            },
+            positions = if (partial) positions + (key to ms) else positions - key
+        )
     }
 
     fun opened(show: Show): LibraryState {
@@ -61,6 +84,10 @@ private val recordKey = booleanPreferencesKey("record")
 private val captionSizeKey = intPreferencesKey("captionSize")
 private val captionBottomKey = intPreferencesKey("captionBottom")
 private val dynamicKey = booleanPreferencesKey("dynamic")
+private val lastEpisodesKey = stringSetPreferencesKey("lastEpisodes")
+private val lastPlayedKey = stringPreferencesKey("lastPlayed")
+private val watchedKey = stringSetPreferencesKey("finishedEpisodes")
+private val durationsKey = stringSetPreferencesKey("episodeDurations")
 private val positionsKey = stringSetPreferencesKey("episodePositions")
 private val audioKey = stringPreferencesKey("audio")
 
@@ -94,6 +121,14 @@ private fun decode(prefs: Preferences): LibraryState {
         captionStyle = CaptionStyle((prefs[captionSizeKey] ?: 100).coerceIn(50, 200),
             (prefs[captionBottomKey] ?: 8).coerceIn(0, 80)),
         dynamic = prefs[dynamicKey] ?: false,
+        lastEpisodes = prefs[lastEpisodesKey].orEmpty().associate {
+            it.substringBeforeLast('/') to it.substringAfterLast('/')
+        },
+        lastPlayed = prefs[lastPlayedKey],
+        watched = prefs[watchedKey].orEmpty(),
+        durations = prefs[durationsKey].orEmpty().associate {
+            it.substringBeforeLast(':') to (it.substringAfterLast(':').toLongOrNull() ?: 0L)
+        },
         positions = prefs[positionsKey].orEmpty().associate {
             it.substringBeforeLast(':') to (it.substringAfterLast(':').toLongOrNull() ?: 0L)
         },
@@ -113,9 +148,18 @@ internal class Library(file: File? = null) {
             val after = transform(before)
             if (before.shows != after.shows) prefs[favoritesKey] = encodeShows(after.shows)
             if (before.recent != after.recent) prefs[historyKey] = encodeShows(after.recent)
+            if (before.watched != after.watched) prefs[watchedKey] = after.watched
+            if (before.durations != after.durations) {
+                prefs[durationsKey] = after.durations.map { "${it.key}:${it.value}" }.toSet()
+            }
             if (before.positions != after.positions) {
                 prefs[positionsKey] = after.positions.map { (key, ms) -> "$key:$ms" }.toSet()
             }
+            if (before.lastEpisodes != after.lastEpisodes) {
+                prefs[lastEpisodesKey] = after.lastEpisodes.map { "${it.key}/${it.value}" }.toSet()
+            }
+            val last = after.lastPlayed
+            if (last != null && last in after.positions) prefs[lastPlayedKey] = last else prefs.remove(lastPlayedKey)
             prefs[recordKey] = after.record
             prefs[dynamicKey] = after.dynamic
             prefs[captionSizeKey] = after.captionStyle.size

@@ -33,10 +33,10 @@ internal class Episodes(
     val state = mutable.asStateFlow()
     private var job: Job? = null
 
-    fun open(show: Show?, preferred: AudioMode? = null) {
+    fun open(show: Show?, preferred: AudioMode? = null, startAt: String? = null) {
         job?.cancel()
         mutable.value = null
-        if (show != null) load(EpisodeState(show, preferred = preferred))
+        if (show != null) load(EpisodeState(show, number = startAt, preferred = preferred))
     }
 
     fun choose(number: String) {
@@ -83,7 +83,7 @@ internal class Episodes(
                 ensureActive()
                 if (pending.numbers.isEmpty()) {
                     val numbers = withContext(parser) { parseEpisodes(pending.show, page).map { it.number } }
-                    current = pending.copy(numbers = numbers, number = "1".takeIf { it in numbers } ?: numbers.first())
+                    current = pending.copy(numbers = numbers, number = requested.takeIf { it in numbers } ?: numbers.first())
                     mutable.value = current
                 }
                 val number = checkNotNull(current.number)

@@ -4,10 +4,10 @@ import android.view.SurfaceView
 import androidx.media3.datasource.cache.*
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
@@ -57,7 +57,7 @@ import kotlinx.coroutines.delay
 internal fun PlayerScreen(
     selection: Selection, mode: AudioMode, episodes: Episodes, muted: Boolean, episode: EpisodeState,
     initialStyle: CaptionStyle, saveStyle: (CaptionStyle) -> Unit,
-    resume: Long, save: (Long) -> Unit, previous: String?, next: String?, close: () -> Unit, offline: OfflineEpisode? = null, chooseEpisode: (String) -> Unit = episodes::choose
+    resume: Long, save: (Long, Long, Boolean) -> Unit, previous: String?, next: String?, close: () -> Unit, offline: OfflineEpisode? = null, chooseEpisode: (String) -> Unit = episodes::choose
 ) {
     var style by remember { mutableStateOf(initialStyle) }
     val choices = remember(selection.show.key) { PlaybackChoices() }
@@ -146,7 +146,7 @@ internal fun PlayerScreen(
 private fun Stream(
     source: Source, offline: OfflineEpisode?, choices: PlaybackChoices, style: CaptionStyle, preview: (CaptionStyle) -> Unit,
     saveStyle: () -> Unit, selection: Selection, close: () -> Unit, muted: Boolean, start: Long, autoplay: Boolean,
-    save: (Long) -> Unit, previous: String?, next: String?, choose: (String) -> Unit,
+    save: (Long, Long, Boolean) -> Unit, previous: String?, next: String?, choose: (String) -> Unit,
     options: String?, showOptions: (String?) -> Unit, volume: Float, setVolume: (Float) -> Unit,
     modes: Set<AudioMode>, changeMode: (AudioMode) -> Unit,
     progress: (Long, Boolean) -> Unit, failed: () -> Unit
@@ -162,6 +162,7 @@ private fun Stream(
     var buffering by remember { mutableStateOf(true) }
     var ended by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf(autoplay) }
+    var videoHeight by remember { mutableIntStateOf(0) }
     var duration by remember { mutableLongStateOf(0L) }
     var position by remember { mutableLongStateOf(start) }
     var drag by remember { mutableStateOf<Float?>(null) }
@@ -204,10 +205,11 @@ private fun Stream(
         var restored = false
         var rendered = false
         fun checkpoint() {
-            if (rendered) save(if (engine.playbackState == Player.STATE_ENDED) 0L else engine.currentPosition.coerceAtLeast(0L))
+            if (rendered) save(engine.currentPosition.coerceAtLeast(0L), engine.duration, engine.playbackState == Player.STATE_ENDED)
         }
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(size: VideoSize) {
+                videoHeight = size.height
                 if (size.height > 0 && size.width > 0) ratio = size.width * size.pixelWidthHeightRatio / size.height
             }
             override fun onTracksChanged(current: Tracks) {
@@ -272,7 +274,7 @@ private fun Stream(
             position = engine.currentPosition.coerceAtLeast(0L)
             progress(position, engine.playWhenReady)
             if (firstFrame && engine.isPlaying && kotlin.math.abs(position - lastSave) >= 5000) {
-                save(position)
+                save(position, engine.duration, false)
                 lastSave = position
             }
             delay(300)
@@ -291,7 +293,7 @@ private fun Stream(
         val horizontalTools = compact && maxHeight < 640.dp
         Box(Modifier.fillMaxSize()
             .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Toggle controls") {
-                controls = !controls
+                if (options != null) showOptions(null) else controls = !controls
             },
             contentAlignment = Alignment.Center) {
             Box(Modifier.aspectRatio(ratio)) {
@@ -305,10 +307,17 @@ private fun Stream(
                     overlay.setCues(displayCues)
                 }
             }
-            if (buffering) CircularProgressIndicator(color = Color.White)
+            var waiting by remember { mutableStateOf(false) }
+            LaunchedEffect(buffering) {
+                if (buffering) delay(300)
+                waiting = buffering
+            }
+            if (waiting && buffering) CircularProgressIndicator(color = Color.White)
         }
-        androidx.compose.animation.AnimatedVisibility(controls, Modifier.fillMaxSize(),
-            enter = fadeIn(), exit = fadeOut()) {
+        androidx.compose.animation.AnimatedVisibility(controls && options != "Subtitles", Modifier.fillMaxSize(),
+            enter = fadeIn(tween(150)), exit = if (options == "Subtitles")
+                fadeOut(tween(160)) + slideOutHorizontally(tween(160)) { -it / 12 }
+            else fadeOut(tween(120))) {
                 Box(Modifier.fillMaxSize().testTag("player-controls")
                     .background(Brush.verticalGradient(listOf(Color(0x99000000), Color(0x33000000), Color(0xBC000000))))) {
                     Row(Modifier.align(Alignment.TopStart).fillMaxWidth().safeDrawingPadding()
@@ -326,40 +335,33 @@ private fun Stream(
                     val playPress = remember { MutableInteractionSource() }
                     val pressed by playPress.collectIsPressedAsState()
                     val stretch by animateFloatAsState(if (pressed) 1f else 0f,
-                        MaterialTheme.motionScheme.fastSpatialSpec(), label = "Transport stretch")
-                    val neighbor = Modifier.width(side - (side - 48.dp) * stretch.coerceIn(0f, 1f)).height(side)
-                    Row(Modifier.align(Alignment.Center).widthIn(max = 350.dp).fillMaxWidth()
-                        .padding(horizontal = 16.dp - 10.dp * stretch.coerceIn(0f, 1f)),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        EpisodeSkip(previous, true, neighbor, choose)
-                        Button(onClick = {
+                        tween(if (pressed) 110 else 210), label = "Transport stretch")
+                    fun seek(seconds: Int) {
+                        action++
+                        player?.let { it.seekTo((it.currentPosition + seconds * 1000L).coerceIn(0L, duration)) }
+                    }
+                    Row(Modifier.align(Alignment.Center).widthIn(max = if (compact) 262.dp else 320.dp)
+                        .fillMaxWidth().padding(horizontal = 16.dp - 12.dp * stretch),
+                        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        JumpButton(false, duration > 0) { seek(-10) }
+                        val label = when { ended -> "Replay"; playing -> "Pause"; else -> "Play" }
+                        FilledIconButton(onClick = {
                             player?.let { if (ended) { it.seekTo(0); it.play() } else if (playing) it.pause() else it.play() }
-                        }, interactionSource = playPress,
-                            modifier = Modifier.weight(1f).height(side),
-                            contentPadding = PaddingValues(horizontal = 4.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
-                            if (!playing || ended) Icon(Icons.Default.PlayArrow, null, Modifier.size(26.dp))
-                            else Icon(androidx.compose.ui.res.painterResource(R.drawable.pause), null, Modifier.size(26.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(when { ended -> "Replay"; playing -> "Pause"; else -> "Play" },
-                                style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        }, interactionSource = playPress, shape = RoundedCornerShape(32.dp - 12.dp * stretch),
+                            modifier = Modifier.size(side + 12.dp + 24.dp * stretch, side + 12.dp),
+                            colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0x66000000),
+                                contentColor = Color.White.copy(alpha = .86f))) {
+                            if (!playing || ended) Icon(Icons.Default.PlayArrow, label, Modifier.size(42.dp))
+                            else Icon(androidx.compose.ui.res.painterResource(R.drawable.pause), label, Modifier.size(38.dp))
                         }
-                        EpisodeSkip(next, false, neighbor, choose)
+                        JumpButton(true, duration > 0) { seek(10) }
                     }
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding()
                         .padding(horizontal = 18.dp, vertical = 4.dp)) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = seekInset), horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically) {
-                            for (seconds in listOf(-10, 10)) {
-                                TextButton({
-                                    action++
-                                    player?.let { it.seekTo((it.currentPosition + seconds * 1000L).coerceIn(0L, duration)) }
-                                }, enabled = duration > 0, contentPadding = PaddingValues(horizontal = 8.dp),
-                                    colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) {
-                                    Text(if (seconds < 0) "−10 s" else "+10 s", maxLines = 1)
-                                }
-                            }
+                            EpisodeSkip(previous, true, Modifier.size(48.dp), choose)
+                            EpisodeSkip(next, false, Modifier.size(48.dp), choose)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(clockTime(drag?.toLong() ?: position), Modifier.testTag("elapsed"),
@@ -404,8 +406,9 @@ private fun Stream(
         player?.let { engine ->
             for ((name, _) in playerTools) {
                 val isVolume = name == "Volume"
-                val origin = if (horizontalTools) TransformOrigin(.8f, 0f) else TransformOrigin(1f, .5f)
                 val panel = when {
+                    name == "Subtitles" -> Modifier.align(Alignment.TopEnd).safeDrawingPadding()
+                        .padding(10.dp).heightIn(max = (maxHeight * .68f).coerceAtLeast(120.dp))
                     horizontalTools -> Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 116.dp)
                     compact -> Modifier.align(Alignment.TopEnd).safeDrawingPadding()
                         .padding(top = if (isVolume) 211.dp else 62.dp, end = 64.dp)
@@ -413,11 +416,13 @@ private fun Stream(
                         .padding(end = 64.dp, top = if (isVolume) 153.dp else 0.dp)
                 }
                 androidx.compose.animation.AnimatedVisibility(options == name, panel,
-                    enter = fadeIn() + if (!isVolume) slideInHorizontally(
-                        MaterialTheme.motionScheme.fastSpatialSpec()) { it / 3 } else scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(),
-                        initialScale = .68f, transformOrigin = origin),
-                    exit = fadeOut() + if (!isVolume) slideOutHorizontally { it / 3 } else scaleOut(targetScale = .8f, transformOrigin = origin)) {
-                    TrackOptions(name, choices, style, preview, saveStyle, engine, tracks, source.mode, modes, { selected ->
+                    enter = fadeIn(tween(140)) + if (isVolume)
+                        expandHorizontally(tween(180), expandFrom = Alignment.End)
+                    else slideInHorizontally(tween(180)) { it / 3 },
+                    exit = fadeOut(tween(120)) + if (isVolume)
+                        shrinkHorizontally(tween(140), shrinkTowards = Alignment.End)
+                    else slideOutHorizontally(tween(140)) { it / 3 }) {
+                    TrackOptions(name, choices, style, preview, saveStyle, engine, tracks, videoHeight, source.mode, modes, { selected ->
                         progress(engine.currentPosition.coerceAtLeast(0L), engine.playWhenReady)
                         changeMode(selected)
                     }, { showOptions(null) }, setVolume)
@@ -431,14 +436,24 @@ private val playerTools = listOf("Quality" to R.drawable.quality, "Audio track" 
     "Subtitles" to R.drawable.captions, "Volume" to R.drawable.speaker)
 
 @Composable
+private fun JumpButton(forward: Boolean, enabled: Boolean, seek: () -> Unit) {
+    FilledIconButton(seek, Modifier.size(54.dp), enabled = enabled,
+        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0x55000000), contentColor = Color.White)) {
+        Icon(androidx.compose.ui.res.painterResource(R.drawable.seek_ten),
+            if (forward) "Forward 10 seconds" else "Back 10 seconds",
+            Modifier.size(36.dp).graphicsLayer { scaleX = if (forward) 1f else -1f })
+        Icon(androidx.compose.ui.res.painterResource(R.drawable.ten), null, Modifier.size(36.dp))
+    }
+}
+
+@Composable
 private fun EpisodeSkip(number: String?, previous: Boolean, modifier: Modifier, choose: (String) -> Unit) {
     if (number == null) {
         Spacer(modifier)
         return
     }
-    FilledIconButton({ choose(number) }, modifier, colors = IconButtonDefaults.filledIconButtonColors(
-        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .9f),
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer)) {
+    FilledIconButton({ choose(number) }, modifier, shape = RoundedCornerShape(16.dp), colors = IconButtonDefaults.filledIconButtonColors(
+        containerColor = Color(0x66000000), contentColor = Color.White)) {
         Icon(androidx.compose.ui.res.painterResource(R.drawable.skip_next),
             if (previous) "Previous episode $number" else "Next episode $number",
             Modifier.size(30.dp).graphicsLayer { scaleX = if (previous) -1f else 1f })

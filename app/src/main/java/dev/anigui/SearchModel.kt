@@ -79,11 +79,13 @@ internal class SearchModel(
         update { it.copy(audio = mode) }
     })
 
-    fun select(show: Show?) {
+    fun select(show: Show?) = select(show, show?.let { preferences.value.lastEpisode(it.key) })
+
+    private fun select(show: Show?, startAt: String?) {
         if (selection.value == show) return
         if (show != null) update { it.opened(show) }
         selection.value = show
-        episodes.open(show, preferences.value.audio)
+        episodes.open(show, preferences.value.audio, startAt)
         artworkRequest?.cancel()
         // Older library entries have no artwork. Resolve only the series the user opens.
         if (show != null && recommendations != null && show.cover == null && show.banner == null) {
@@ -100,6 +102,12 @@ internal class SearchModel(
                 }
             }
         }
+    }
+
+    fun resume(selection: Selection) {
+        if (this.selection.value != selection.show) {
+            select(selection.show, selection.number)
+        } else episodes.open(selection.show, preferences.value.audio, selection.number)
     }
 
     fun toggle(show: Show) = update { it.toggle(show) }

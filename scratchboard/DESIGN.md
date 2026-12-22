@@ -1,6 +1,8 @@
 # ani-gui design guide · After the credits
 
-A proposed visual direction for future work. The current app still follows [the native Android plan](PLAN.md). Use this guide when exploring a custom interface in Compose.
+The experimental branch is `experimental/after-the-credits`. Build the side-by-side preview with `./gradlew -PreleasePreview -Pcredits :app:assembleRelease` after loading the [Android environment](BUILD.md). Install the result as **ani-gui Credits** (`dev.anigui.credits`). It has its own history, preferences and downloads. The normal release preview uses the same APK output path, so check the package in output-metadata.json before installing.
+
+This guide describes the design target. The experiment uses custom Compose layouts with Material components for controls and accessibility. The original [native Android plan](PLAN.md) documents the baseline.
 
 ## The idea
 

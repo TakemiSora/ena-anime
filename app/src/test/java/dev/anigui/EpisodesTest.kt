@@ -12,6 +12,19 @@ class EpisodesTest {
     private val page = """{number:1},{number:1.5},{number:2},tracks:[{track:"sub",servers:[{server:"a",streams:[{url:"https://a.example/1"}]}]}],config:{}"""
     private val dub = page.replace("sub", "dub")
 
+    @Test fun resumeLoadsSavedSpecialDirectly() = runTest {
+        val requests = mutableListOf<String>()
+        val episodes = Episodes(this, {
+            requests.add(it.number)
+            page
+        }, StandardTestDispatcher(testScheduler))
+        episodes.open(show, startAt = "1.5")
+        advanceUntilIdle()
+        assertEquals(listOf("1.5"), requests)
+        assertEquals("1.5", episodes.state.value?.number)
+        assertEquals("2", episodes.state.value?.nextNumber)
+    }
+
     @Test fun lateResponseCannotOverwriteCurrentOrClosedSeries() = runTest {
         val episodes = Episodes(this, {
             if (it.number == "1.5") withContext(NonCancellable) { delay(100); dub }
