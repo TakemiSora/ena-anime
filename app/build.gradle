@@ -8,6 +8,7 @@ android {
     namespace 'dev.anigui'
     compileSdk 35
     defaultConfig {
+        applicationId 'sora.ena'
         testInstrumentationRunner project.hasProperty("uiTests") ? "androidx.test.runner.AndroidJUnitRunner" : "dev.anigui.CatalogProbe"
         manifestPlaceholders = [appLabel: 'Ena']
         minSdk 26
@@ -16,9 +17,10 @@ android {
         versionName '0.1.0'
     }
     buildTypes {
+        debug { applicationIdSuffix '.debug' }
         release {
             if (project.hasProperty('releasePreview')) {
-                applicationIdSuffix project.hasProperty('credits') ? '.credits' : '.preview'
+                if (project.hasProperty('credits')) applicationIdSuffix '.credits'
                 signingConfig signingConfigs.debug
             }
         }
