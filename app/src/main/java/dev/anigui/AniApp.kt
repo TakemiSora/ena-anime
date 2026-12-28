@@ -81,6 +81,16 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
     var searchFocused by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     val focus = LocalFocusManager.current
+    var savedQuery by rememberSaveable { mutableStateOf("") }
+    var historyQuery by rememberSaveable { mutableStateOf("") }
+    val localQuery = if (tab == Tab.HISTORY) historyQuery else savedQuery
+    fun filterLibrary(text: String) {
+        if (tab == Tab.HISTORY) historyQuery = text else savedQuery = text
+    }
+    LaunchedEffect(preferences.recent.isEmpty(), saved.isEmpty()) {
+        if (preferences.recent.isEmpty()) historyQuery = ""
+        if (saved.isEmpty()) savedQuery = ""
+    }
     val savedList = rememberLazyListState()
     val historyList = rememberLazyListState()
     fun navigate(next: Tab) {
@@ -157,6 +167,7 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                     }
                     when {
                         chosen != null -> model.select(null)
+                        tab != Tab.DISCOVER && localQuery.isNotEmpty() -> filterLibrary("")
                         tab != Tab.DISCOVER -> navigate(Tab.DISCOVER)
                         else -> model.edit("")
                     }
@@ -181,8 +192,13 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                             Column(if (wide && chosen != null) Modifier.width(pane) else Modifier.weight(1f)) {
                                 val results = when (tab) {
                                     Tab.DISCOVER -> state.results
-                                    Tab.SAVED -> Results.Ready(saved)
-                                    Tab.HISTORY -> Results.Ready(preferences.recent)
+                                    Tab.SAVED, Tab.HISTORY -> {
+                                        val library = if (tab == Tab.SAVED) saved else preferences.recent
+                                        Results.Ready(remember(library, localQuery) {
+                                            val term = localQuery.trim()
+                                            library.filter { it.title.contains(term, ignoreCase = true) }
+                                        })
+                                    }
                                 }
                                 val scroll = when (tab) {
                                     Tab.DISCOVER -> list
@@ -216,23 +232,34 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                             IconButton(onClick = { settings = true }) { Icon(Icons.Default.Settings, "Settings") }
                                         }
                                         Spacer(Modifier.height(16.dp))
-                                        if (tab == Tab.DISCOVER) {
+                                        if (!emptyLibrary) {
+                                            val discover = tab == Tab.DISCOVER
+                                            val text = if (discover) query else localQuery
+                                            val hint = when (tab) {
+                                                Tab.DISCOVER -> "Search anime"
+                                                Tab.SAVED -> "Search saved"
+                                                Tab.HISTORY -> "Search history"
+                                            }
+                                            fun edit(value: String) {
+                                                if (discover) model.edit(value) else filterLibrary(value)
+                                            }
                                             var searching by remember { mutableStateOf(false) }
                                             val inset by animateDpAsState(if (searching) 1.dp else 0.dp,
                                                 MaterialTheme.motionScheme.fastSpatialSpec(), label = "Search width")
-                                            TextField(query, model::edit,
-                                                Modifier.fillMaxWidth().border(inset.coerceAtLeast(0.dp), if (searching) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(14.dp)).onFocusChanged { searching = it.isFocused; searchFocused = searching }, singleLine = true, shape = RoundedCornerShape(14.dp),
-                                                placeholder = { Text("Search anime", maxLines = 1) },
+                                            TextField(text, ::edit,
+                                                Modifier.fillMaxWidth().border(inset.coerceAtLeast(0.dp), if (searching) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(14.dp)).onFocusChanged { searching = it.isFocused; searchFocused = discover && searching }, singleLine = true, shape = RoundedCornerShape(14.dp),
+                                                placeholder = { Text(hint, maxLines = 1) },
                                                 leadingIcon = {
-                                                    IconButton({ search(query) }, enabled = query.isNotBlank()) {
+                                                    if (!discover) Icon(Icons.Default.Search, null)
+                                                    else IconButton({ search(query) }, enabled = query.isNotBlank()) {
                                                         Icon(Icons.Default.Search, "Search catalog")
                                                     }
                                                 },
-                                                trailingIcon = if (query.isEmpty()) null else ({
-                                                    IconButton({ model.edit("") }) { Icon(Icons.Default.Close, "Clear search") }
+                                                trailingIcon = if (text.isEmpty()) null else ({
+                                                    IconButton({ edit("") }) { Icon(Icons.Default.Close, "Clear search") }
                                                 }),
                                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                                keyboardActions = KeyboardActions(onSearch = { search(query) }),
+                                                keyboardActions = KeyboardActions(onSearch = { if (discover) search(query) else focus.clearFocus() }),
                                                 colors = TextFieldDefaults.colors(
                                                     focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                                                     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -306,15 +333,16 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                         is Results.Ready -> {
                                             val rows = results.shows
                                             if (!emptyLibrary) item {
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Row(Modifier.padding(top = 12.dp, bottom = 4.dp).heightIn(min = 48.dp),
+                                                    verticalAlignment = Alignment.CenterVertically) {
                                                     Box(Modifier.weight(1f)) {
                                                         SectionTitle(when (tab) {
                                                             Tab.DISCOVER -> "Results (${rows.size})"
                                                             Tab.SAVED -> "Saved"
                                                             Tab.HISTORY -> "Recently opened"
-                                                        })
+                                                        }, inset = false)
                                                     }
-                                                    if (tab == Tab.HISTORY && rows.isNotEmpty()) {
+                                                    if (tab == Tab.HISTORY && localQuery.isBlank()) {
                                                         TextButton({ clearHistory = true }) { Text("Clear history") }
                                                     }
                                                 }
@@ -323,12 +351,10 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                                 }
                                             }
                                             if (rows.isEmpty() && !emptyLibrary) item {
-                                                Text(when (tab) {
-                                                    Tab.DISCOVER -> "No matches. Try a different title."
-                                                    Tab.SAVED -> "Save a series to find it here."
-                                                    Tab.HISTORY -> "Open a series to see it here."
-                                                })
-                                                TextButton({ navigate(Tab.DISCOVER); model.edit("") }) { Text("Browse all") }
+                                                Text("No matches. Try a different title.")
+                                                if (tab == Tab.DISCOVER) {
+                                                    TextButton({ navigate(Tab.DISCOVER); model.edit("") }) { Text("Browse all") }
+                                                } else TextButton({ filterLibrary("") }) { Text("Show all") }
                                             }
                                             itemsIndexed(rows, key = { _, show -> show.key }) { i, show ->
                                                 CatalogRow(show, art(show.key),
@@ -489,8 +515,9 @@ internal fun CatalogLoading() {
 }
 
 @Composable
-private fun SectionTitle(title: String) {
-    Text(title, Modifier.padding(top = 22.dp, bottom = 12.dp).semantics { heading() },
+private fun SectionTitle(title: String, inset: Boolean = true) {
+    val modifier = if (inset) Modifier.padding(top = 22.dp, bottom = 12.dp) else Modifier
+    Text(title, modifier.semantics { heading() },
         style = MaterialTheme.typography.headlineSmall, fontWeight = Bold)
 }
 

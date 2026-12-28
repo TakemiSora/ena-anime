@@ -1,6 +1,9 @@
 package dev.anigui
 
 import android.view.SurfaceView
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.roundToLong
 import androidx.media3.datasource.cache.*
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -280,6 +283,7 @@ private fun Stream(
             delay(300)
         }
     }
+    var swipeStart by remember { mutableStateOf<Long?>(null) }
     var action by remember { mutableIntStateOf(0) }
     LaunchedEffect(controls, playing, options, drag, ended, firstFrame, action) {
         if (firstFrame && controls && playing && options == null && drag == null && !ended) {
@@ -291,11 +295,7 @@ private fun Stream(
         val compact = maxWidth < 520.dp
         val seekInset = if (!compact && maxHeight < 430.dp) 48.dp else 0.dp
         val horizontalTools = compact && maxHeight < 640.dp
-        Box(Modifier.fillMaxSize()
-            .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Toggle controls") {
-                if (options != null) showOptions(null) else controls = !controls
-            },
-            contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Box(Modifier.aspectRatio(ratio)) {
                 AndroidView({ view }, Modifier.matchParentSize().testTag(if (firstFrame) "video-frame" else "video"))
                 AndroidView({ subtitles }, Modifier.matchParentSize()
@@ -307,6 +307,37 @@ private fun Stream(
                     overlay.setCues(displayCues)
                 }
             }
+            // Keep the video gesture below the buttons, timeline and open tools.
+            Box(Modifier.matchParentSize()
+                .pointerInput(player, options, duration) {
+                    val engine = player ?: return@pointerInput
+                    if (options != null || duration <= 0) return@pointerInput
+                    var travel = 0f
+                    try {
+                        detectHorizontalDragGestures(
+                            onDragStart = {
+                                travel = 0f
+                                swipeStart = engine.currentPosition.coerceIn(0L, duration)
+                            },
+                            onDragEnd = {
+                                drag?.let { engine.seekTo(it.toLong().coerceIn(0L, duration)) }
+                                swipeStart = null
+                                drag = null
+                                action++
+                            },
+                            onDragCancel = { swipeStart = null; drag = null }
+                        ) { change, dx ->
+                            change.consume()
+                            travel += dx
+                            drag = swipeTarget(swipeStart ?: 0L, travel / size.width, duration).toFloat()
+                        }
+                    } finally {
+                        if (swipeStart != null) { swipeStart = null; drag = null }
+                    }
+                }
+                .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Toggle controls") {
+                    if (options != null) showOptions(null) else controls = !controls
+                })
             var waiting by remember { mutableStateOf(false) }
             LaunchedEffect(buffering) {
                 if (buffering) delay(300)
@@ -403,6 +434,19 @@ private fun Stream(
                     }
                 }
         }
+        swipeStart?.let { start ->
+            val target = drag?.toLong() ?: start
+            val delta = target - start
+            Surface(Modifier.align(Alignment.Center).testTag("swipe-preview"),
+                shape = RoundedCornerShape(20.dp), color = Color(0xE6101016), contentColor = Color.White) {
+                Column(Modifier.padding(horizontal = 28.dp, vertical = 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(clockTime(target), style = MaterialTheme.typography.headlineMedium)
+                    Text((if (delta < 0) "−" else "+") + clockTime(kotlin.math.abs(delta)),
+                        style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
         player?.let { engine ->
             for ((name, _) in playerTools) {
                 val isVolume = name == "Volume"
@@ -458,6 +502,11 @@ private fun EpisodeSkip(number: String?, previous: Boolean, modifier: Modifier, 
             if (previous) "Previous episode $number" else "Next episode $number",
             Modifier.size(30.dp).graphicsLayer { scaleX = if (previous) -1f else 1f })
     }
+}
+
+internal fun swipeTarget(start: Long, widthFraction: Float, duration: Long): Long {
+    val range = duration.coerceAtMost(120_000L)
+    return (start + (widthFraction * range).roundToLong()).coerceIn(0L, duration)
 }
 
 internal fun clockTime(ms: Long): String {

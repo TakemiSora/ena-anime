@@ -137,6 +137,21 @@ class InterfaceTest {
             ui.onAllNodes(hasTestTag("elapsed") and hasText("0:1", substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
         ui.onNodeWithContentDescription("Back 10 seconds").performClick()
+        val overlay = ui.onNodeWithTag("player-controls")
+        overlay.performTouchInput {
+            down(percentOffset(.16f, .35f))
+            moveTo(percentOffset(.45f, .35f), 80)
+            moveTo(percentOffset(.72f, .35f), 80)
+        }
+        ui.onNodeWithTag("swipe-preview").assertIsDisplayed()
+        overlay.performTouchInput { up() }
+        ui.waitUntil(10000) {
+            ui.onAllNodes(hasTestTag("elapsed") and hasText("1:", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+        overlay.performTouchInput { swipe(percentOffset(.75f, .35f), percentOffset(.1f, .35f)) }
+        ui.waitUntil(10000) {
+            ui.onAllNodes(hasTestTag("elapsed") and hasText("0:00")).fetchSemanticsNodes().isNotEmpty()
+        }
         ui.onNodeWithContentDescription("Play").performClick()
         ui.onNodeWithContentDescription("Pause").assertIsDisplayed()
         ui.onNodeWithContentDescription("Audio track").performClick()
@@ -356,6 +371,33 @@ class InterfaceTest {
         ui.onNodeWithContentDescription("Loading").assertExists()
         ui.onNodeWithText("Stop preview").performClick()
         ui.onNodeWithContentDescription("Loading").assertDoesNotExist()
+    }
+
+    @Test fun localSearchAcrossTabs() {
+        val model = fake()
+        val shows = listOf(Show("one", 1, title), Show("two", 2, "Mushishi"))
+        ui.runOnUiThread {
+            model.update { it.copy(shows = shows, recent = shows) }
+            ui.activity.setContent { AniApp(model = model) }
+        }
+        ui.onNodeWithText("History").performClick()
+        waitForLabel("Recently opened")
+        snapshot("history-search")
+        ui.onNode(hasSetTextAction()).performTextReplacement("MUSH")
+        ui.onNodeWithText(title).assertDoesNotExist()
+        ui.onNodeWithText("Mushishi").assertExists()
+        ui.onNodeWithText("Saved").performClick()
+        ui.onNode(hasSetTextAction()).performTextReplacement("fri")
+        ui.onNodeWithText(title).assertExists()
+        ui.onNodeWithText("Mushishi").assertDoesNotExist()
+        ui.onNode(hasSetTextAction()).performTextReplacement("xyz")
+        ui.onNodeWithText("Show all").performClick()
+        ui.onNodeWithText("Mushishi").assertExists()
+        ui.onNodeWithText("History").performClick()
+        ui.onNodeWithText("MUSH").assertExists()
+        ui.onNodeWithContentDescription("Clear search").performClick()
+        ui.onNodeWithText(title).assertExists()
+        check(model.state.value.query.isEmpty())
     }
 
     @Test fun historyOnlyTracksOpenedShows() {

@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlaybackTest {
+    @Test fun horizontalSeekClampsAndScalesToShortVideos() {
+        assertEquals(90000L, swipeTarget(30000L, .5f, 180000L))
+        assertEquals(0L, swipeTarget(30000L, -.5f, 180000L))
+        assertEquals(15000L, swipeTarget(0L, .5f, 30000L))
+        assertEquals(30000L, swipeTarget(29000L, .5f, 30000L))
+    }
+
     @Test fun separatesModesAndServerHeaders() {
         val sources = parseSources(
             """tracks:[{track:"sub",servers:[{server:"A",streams:[{url:"https://a.example/playlist",format:"hls"}],headers:{Referer:"https://a.example/"}}]},{track:"dub",servers:[{server:"B",streams:[{url:"https://b.example/v.mp4"},{url:"file:///tmp/v"}],headers:{Origin:"bad"}}]}],config:{}"""
