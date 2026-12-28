@@ -48,3 +48,16 @@ gh secret set ENA_KEY_PASSWORD
 3. Check the Actions run. If it fails, correct the problem and rerun it.
    A rerun replaces only assets with the two matching filenames.
 4. Download both files together and run `sha256sum -c Ena.apk.sha256`.
+
+## Recover a published release after a workflow fix
+
+Push the corrected workflow to the default branch. Run it from that branch
+with the existing release tag, for example:
+
+```sh
+gh workflow run release.yml --ref master -f tag=v1.0.0
+```
+
+This builds the original tagged source with the updated workflow and uploads
+the assets to the same release. Rerunning the original failed run would reuse
+the old workflow.
