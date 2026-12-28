@@ -143,7 +143,10 @@ internal fun DownloadLibrary(episodes: Episodes, history: LibraryState, close: (
                 }
                 if (details) item {
                     val show = current.first().selection.show
-                    OfflineArt(current.first(), true, Modifier.fillMaxWidth().heightIn(max = 252.dp).aspectRatio(2.25f).then(art(show.key)).clip(MaterialTheme.shapes.extraLarge))
+                    SeriesBanner {
+                        OfflineArt(current.first(), true, Modifier.matchParentSize()
+                            .then(art(show.key)).clip(MaterialTheme.shapes.extraLarge))
+                    }
                     Text(show.title, Modifier.padding(top = 14.dp), style = MaterialTheme.typography.headlineMedium)
                     if (show.metadata.isNotBlank()) Text(show.metadata)
                     if (selected != null) {

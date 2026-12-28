@@ -604,6 +604,18 @@ class InterfaceTest {
         snapshot("tablet-calendar")
     }
 
+    @Test fun wideTabletBanner() {
+        layout(1344, 1.3f, true)
+        searchFor("Frieren")
+        ui.onNodeWithText(title).performClick()
+        ui.onNodeWithContentDescription("Back").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Save series").assertIsDisplayed()
+        val banner = ui.onNodeWithTag("series-banner").fetchSemanticsNode().boundsInRoot
+        val heading = ui.onNodeWithTag("series-title").fetchSemanticsNode().boundsInRoot
+        check(banner.bottom < heading.top) { "Banner $banner overlaps title $heading" }
+        snapshot("tablet-banner")
+    }
+
     @Test fun expanded() {
         layout(900, 1f, false)
         searchFor("Frieren")

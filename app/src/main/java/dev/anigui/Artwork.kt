@@ -163,3 +163,12 @@ internal fun PosterRow(shows: List<Show>, columns: Int, gutter: androidx.compose
         repeat(columns - shows.size) { Spacer(Modifier.weight(1f)) }
     }
 }
+
+@Composable
+internal fun SeriesBanner(content: @Composable BoxScope.() -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // A fixed aspect ratio can overflow the height limit on wide tablets.
+        val height = (maxWidth / 2.25f).coerceAtMost(252.dp)
+        Box(Modifier.fillMaxWidth().height(height).testTag("series-banner"), content = content)
+    }
+}

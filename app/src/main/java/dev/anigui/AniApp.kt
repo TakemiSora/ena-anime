@@ -574,7 +574,7 @@ private fun Details(show: Show, episodes: Episodes, history: LibraryState, artwo
     BoxWithConstraints {
     LazyColumn(contentPadding = PaddingValues(pageGutter(maxWidth), 10.dp)) {
         item {
-            Box(Modifier.fillMaxWidth().heightIn(max = 252.dp).aspectRatio(2.25f)) {
+            SeriesBanner {
                 Artwork(show, Modifier.matchParentSize().then(artwork).clip(RoundedCornerShape(20.dp)), wide = true)
                 Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     FilledIconButton(back, Modifier.size(48.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xCC181524), contentColor = Color.White)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
@@ -592,7 +592,7 @@ private fun Details(show: Show, episodes: Episodes, history: LibraryState, artwo
                     }
                 }
             }
-            Text(show.title, Modifier.padding(top = 16.dp, bottom = 6.dp).semantics { heading() },
+            Text(show.title, Modifier.padding(top = 16.dp, bottom = 6.dp).testTag("series-title").semantics { heading() },
                 style = MaterialTheme.typography.headlineMedium, fontWeight = Bold)
             if (show.metadata.isNotBlank()) Text(show.metadata, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(14.dp))
