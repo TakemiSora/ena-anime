@@ -1,3 +1,6 @@
 <resources>
     <color name="launcher_background">#171321</color>
+    <style name="EnaTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/launcher_background</item>
+    </style>
 </resources>

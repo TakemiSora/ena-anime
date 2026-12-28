@@ -214,9 +214,12 @@ internal fun AniApp(dark: Boolean = isSystemInDarkTheme(), model: SearchModel, m
                                     item {
                                         Column(Modifier.padding(horizontal = if (home) gutter else 0.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primary) {
-                                                Icon(Icons.Default.PlayArrow, null, Modifier.size(36.dp).padding(4.dp))
-                                            }
+                                            Image(
+                                                androidx.compose.ui.res.painterResource(R.drawable.mark), null,
+                                                Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
+                                                    .background(androidx.compose.ui.res.colorResource(R.color.launcher_background))
+                                                    .graphicsLayer { scaleX = 1.5f; scaleY = 1.5f }
+                                            )
                                             Text("Ena", Modifier.padding(start = 10.dp).weight(1f),
                                                 style = MaterialTheme.typography.headlineSmall, fontWeight = Bold)
                                             IconButton({ downloadsOpen = true }) {
